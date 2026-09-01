@@ -1,2 +1,5 @@
 .DS_Store
 workspace
+.env
+.env.*
+!.env.example

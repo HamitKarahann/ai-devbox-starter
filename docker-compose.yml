@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   ai-devbox:
     build:
@@ -7,6 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: ai-devbox
     ports:
+      - "3000:3000"
       - "3001:3001"
       - "5173:5173"
     volumes:
@@ -15,8 +14,9 @@ services:
       - ai_devbox_home:/root
     environment:
       TZ: Europe/Istanbul
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GH_TOKEN: ${GH_TOKEN:-}
     stdin_open: true
     tty: true
     restart: unless-stopped

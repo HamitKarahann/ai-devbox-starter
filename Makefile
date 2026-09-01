@@ -1,3 +1,7 @@
+SHELL := /bin/bash
+
+.PHONY: up down build rebuild logs shell config
+
 up:
 	docker compose up -d
 
@@ -17,3 +21,6 @@ logs:
 
 shell:
 	docker compose exec ai-devbox bash
+
+config:
+	docker compose config --quiet
