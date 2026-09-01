@@ -8,6 +8,9 @@ docker volume create ai_devbox_home
 
 docker run -dit \
   --name ai-devbox \
+  --privileged \
+  --security-opt apparmor=unconfined \
+  --security-opt seccomp=unconfined \
   --env-file .env \
   -p 3000:3000 \
   -p 3001:3001 \

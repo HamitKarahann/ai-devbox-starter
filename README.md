@@ -62,4 +62,4 @@ Alternatively, set `GH_TOKEN` in `.env`. The `.env` file is ignored by both Git 
 
 ## Security note
 
-The container mounts `/var/run/docker.sock` so its Docker CLI controls the host Docker daemon. This is effectively host-level access. Only run trusted projects and tools in this devbox; remove that volume mount if Docker access is unnecessary.
+The container runs as privileged, disables the default AppArmor and seccomp confinement, and mounts `/var/run/docker.sock`. Together these settings provide effectively unrestricted host-level access. Only run trusted projects and tools in this devbox. Remove `privileged`, `security_opt`, and the Docker socket mount when this access is unnecessary.
