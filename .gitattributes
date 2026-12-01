@@ -1,0 +1,5 @@
+*.sh text eol=lf
+scripts/devbox-agents.py text eol=lf
+agent-toolkit/install.py text eol=lf
+agent-toolkit/council_cli.py text eol=lf
+Dockerfile text eol=lf

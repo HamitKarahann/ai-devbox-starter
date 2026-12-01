@@ -1,0 +1,6 @@
+coordinator = { model = "opus" }
+researcher  = { model = "sonnet" }
+architect   = { model = "opus" }
+coder       = { model = "sonnet" }
+reviewer    = { model = "opus" }
+refactorer  = { model = "sonnet" }

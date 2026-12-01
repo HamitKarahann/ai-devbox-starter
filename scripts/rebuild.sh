@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-docker compose down
-docker compose build --no-cache
-docker compose up -d
+cd "$(dirname "$0")/.."
+./scripts/init-devbox.sh >/dev/null
+docker compose build --pull --no-cache
+docker compose up --wait --no-build --pull never

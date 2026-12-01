@@ -1,5 +1,7 @@
 .DS_Store
 workspace
+.devbox/
+__pycache__/
 .env
 .env.*
 !.env.example

@@ -1,0 +1,6 @@
+coordinator = { model = "gpt-6.2-astra", reasoning = "medium" }
+researcher  = { model = "gpt-6.2-sol", reasoning = "medium" }
+architect   = { model = "gpt-6.2-astra", reasoning = "high" }
+coder       = { model = "gpt-6.2-sol", reasoning = "high" }
+reviewer    = { model = "gpt-6.2-astra", reasoning = "high" }
+refactorer  = { model = "gpt-6.2-sol", reasoning = "high" }

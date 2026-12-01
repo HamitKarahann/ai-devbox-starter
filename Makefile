@@ -1,26 +1,32 @@
 SHELL := /bin/bash
 
-.PHONY: up down build rebuild logs shell config
+.PHONY: init up down build rebuild update logs shell versions config
 
-up:
-	docker compose up -d
+up: init
+	docker compose up --wait --build
 
-down:
+init:
+	@./scripts/init-devbox.sh >/dev/null
+
+down: init
 	docker compose down
 
-build:
-	docker compose build --no-cache
+build: init
+	docker compose build --pull
 
 rebuild:
-	docker compose down
-	docker compose build --no-cache
-	docker compose up -d
+	./scripts/rebuild.sh
 
-logs:
+update: rebuild
+
+logs: init
 	docker compose logs -f
 
-shell:
+shell: init
 	docker compose exec ai-devbox bash
 
-config:
+versions: init
+	docker compose exec ai-devbox devbox-versions
+
+config: init
 	docker compose config --quiet
