@@ -149,18 +149,19 @@ class CouncilPrimary(unittest.TestCase):
         source.mkdir()
         self.enterContext(patch.dict(os.environ, {"CODEX_HOME": str(source)}, clear=True))
         self.enterContext(patch.object(clients, "_CODEX_SYSTEM", self.work / "system"))
-        for plan in ("plus", "business", None):
+        personal = ("free", "go", "plus", "pro", "prolite", "promax")
+        for plan in (*personal, "self_serve_business_prolite", "team", "business", "enterprise", "future_tier", None):
             claims = {"https://api.openai.com/auth": {"chatgpt_plan_type": plan}}
             payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
             (source / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt",
                                                          "tokens": {"id_token": f"header.{payload}.signature"}}))
             with self.subTest(plan=plan), tempfile.TemporaryDirectory(dir=self.work) as tmp:
-                if plan == "plus":
+                if plan in personal:
                     env = clients._codex_profile(Path(tmp))
                     for name in ("auth.json", "auth.json.lock", "auth.lock"):
                         self.assertEqual((Path(env["CODEX_HOME"]) / name).readlink(), source / name)
                 else:
-                    with self.assertRaisesRegex(ParticipantError, "--manual codex"):
+                    with self.assertRaisesRegex(ParticipantError, "personal ChatGPT plan.*--manual codex"):
                         clients._codex_profile(Path(tmp))
 
     def test_claude_checks_project_model_and_local_overrides_before_probing_or_sending(self):

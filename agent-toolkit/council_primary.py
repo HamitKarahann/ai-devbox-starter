@@ -46,6 +46,9 @@ _CODEX_FEATURES = (
 
 
 _CODEX_MANUAL = "Codex cannot isolate this configuration and retain its provider and account. Use --manual codex."
+# Personal variants of KnownPlan in Codex 0.172's protocol/src/auth.rs.
+# An unrecognized plan may be managed, so only known personal tiers qualify.
+_CODEX_PERSONAL_PLANS = ("free", "go", "plus", "pro", "prolite", "promax")
 _CODEX_SYSTEM = Path("/etc/codex")
 _CODEX_SETTINGS = (
     "model", "model_provider", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity",
@@ -76,8 +79,8 @@ def _codex_account(source, private):
         token = credential["tokens"]["id_token"].split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
         plan = claims["https://api.openai.com/auth"]["chatgpt_plan_type"]
-        if plan not in ("free", "plus", "pro"):
-            raise ParticipantError(_CODEX_MANUAL)
+        if plan not in _CODEX_PERSONAL_PLANS:
+            raise ParticipantError("Codex could not verify a personal ChatGPT plan for this login. Use --manual codex.")
     # 0.172 resolves auth.json to its canonical target for atomic refreshes.
     # Share the same native lock paths with ordinary CLI sessions.
     for name in ("auth.json", "auth.json.lock", "auth.lock"):

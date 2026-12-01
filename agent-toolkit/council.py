@@ -451,9 +451,12 @@ class Council:
         call['min_mtime_ns'] = (self.path / 'state.json').stat().st_mtime_ns
         self.save()
         version = self.state['probes'][name]['version']
+        deadline = datetime.fromtimestamp(call['issued_ns'] / 10**9 + TIMEOUT, timezone.utc)
+        reply_file = self.path / 'inbox' / f'{name}-round-{self.state["round"]}.md'
         print(f'Manual relay for {name} ({version}). Consult devbox-council guide and list. Verify the native '
               'executable, version, help and authentication. Use its own fresh authenticated session; submit '
-              f'the packet once with tools disabled. Return its unedited reply within {TIMEOUT} seconds. '
+              f'the packet once with tools disabled. Submit its unedited reply before {deadline:%H:%M:%S UTC} '
+              f'({TIMEOUT} seconds). For example, create the inbox and save the reply to {reply_file}. '
               'If unavailable, use devbox-council block RUN --reason TEXT.', file=sys.stderr)
         print(packet, end='')
 
