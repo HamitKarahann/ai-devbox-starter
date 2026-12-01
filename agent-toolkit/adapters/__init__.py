@@ -2,22 +2,36 @@
 from collections import deque
 from contextlib import suppress
 import json
+import os
 from pathlib import Path
 import tomllib
 
 import tomlkit
 import yaml
 
+from council_transport import native_settings as read_jsonc
 from settings import lookup, reusable_hooks
-from storage import Conflict, content
+from storage import Conflict, content, digest
 
 ROLES = ("researcher", "architect", "coder", "reviewer", "refactorer")
 SKILLS = ("devbox-context-budget", "agent-council")
+CONFIG_ENV = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "copilot": "COPILOT_HOME"}
 
 
 def load_models(source, cli, catalog):
     with source.open("rb") as stream:
         models = tomllib.load(stream)
+    if cli == "copilot":
+        # Empty role tables use the native session model, including user-configured providers.
+        if set(models) != set(ROLES):
+            raise Conflict(f"{source} must define the five Copilot roles.")
+        for role, choice in models.items():
+            if choice == {}:
+                continue
+            if (not isinstance(choice, dict) or set(choice) != {"model"}
+                    or not isinstance(choice["model"], str) or not choice["model"].strip()):
+                raise Conflict(f"Invalid optional Copilot model for {role} in {source}.")
+        return models
     if set(models) != set((*ROLES, "coordinator")):
         raise Conflict(f"{source} must define the coordinator and all five roles.")
     supported = None
@@ -38,13 +52,19 @@ def generate(cli, source, models):
     for role in ROLES:
         name = "devbox-" + role
         description, body = (source / "roles" / f"{role}.md").read_text().split("\n\n", 1)
-        fields = dict(name=name, description=description, model=models[role]["model"])
+        fields = dict(name=name, description=description, **models[role])
         if cli == "codex":
-            fields.update(model_reasoning_effort=models[role]["reasoning"], developer_instructions=body)
+            fields.update(model_reasoning_effort=fields.pop("reasoning"), developer_instructions=body)
             result[f"config/agents/{name}.toml"] = tomlkit.dumps(fields).encode()
         else:
+            suffix = ".md"
+            if cli == "copilot":
+                fields["include-custom-instructions"] = True
+                if "model" in fields:
+                    fields["modelPolicy"] = "required"
+                suffix = ".agent.md"
             header = yaml.safe_dump(fields, sort_keys=False)
-            result[f"config/agents/{name}.md"] = f"---\n{header}---\n\n{body}".encode()
+            result[f"config/agents/{name}{suffix}"] = f"---\n{header}---\n\n{body}".encode()
     return result
 
 
@@ -104,18 +124,85 @@ def codex_roles(config, home):
         yield path, codex_role_name(path)
 
 
+def markdown_roles(cli, directory):
+    if cli == "copilot":
+        for folder in copilot_directories([directory]):
+            for path in folder.glob("*.md"):
+                if not path.is_file():
+                    continue
+                relative = path.relative_to(directory).with_suffix("")
+                yield path, "--".join((*relative.parts[:-1], relative.name.removesuffix(".agent")))
+                yield path, frontmatter_name(path)
+    else:
+        for path in directory.rglob("*.md"):
+            if path.is_file():
+                yield path, frontmatter_name(path)
+
+
+def copilot_directories(roots, *, stop_at_skill=False):
+    pending = deque(roots)
+    visited = set()
+    while pending:
+        directory = pending.popleft()
+        if not directory.is_dir():
+            continue
+        real = directory.resolve()
+        if real in visited:
+            continue
+        visited.add(real)
+        yield directory
+        if stop_at_skill and (directory / "SKILL.md").is_file():
+            continue  # Native discovery treats the entire skill directory as one package.
+        pending.extend(child for child in directory.iterdir() if not child.name.startswith(".") and child.is_dir())
+
+
+def copilot_skills(config, home):
+    shared = home / ".agents/skills"
+    roots = [config / "skills"]
+    if config == home / ".copilot":
+        roots.append(shared)
+    settings = config / "settings.json"
+    doc = read_jsonc(settings, "utf-8-sig", trailing_commas=True) if settings.exists() else {}
+    if not isinstance(doc, dict):
+        raise Conflict(f"Expected a configuration object at {settings}.")
+    registered = doc.get("skillDirectories", [])
+    if not isinstance(registered, list) or not all(isinstance(p, str) for p in registered):
+        raise Conflict(f"Expected a list of skill directories in {settings}.")
+    for directory in [*registered, *os.environ.get("COPILOT_SKILLS_DIRS", "").split(",")]:
+        if directory.strip():
+            path = Path(directory.strip())
+            roots.append(home.joinpath(*path.parts[1:]) if path.parts[:1] == ("~",) else path)
+
+    # A separate native copy lets either CLI uninstall its skills independently.
+    # Only the shared copies recorded and still owned by the Codex installer may overlap.
+    manifest = content(home / ".local/share/devbox-agent-toolkit/codex.json")
+    recorded = json.loads(manifest)["files"] if manifest is not None else {}
+    for folder in copilot_directories(roots, stop_at_skill=True):
+        path = folder / "SKILL.md"
+        if not path.is_file():
+            continue
+        name = frontmatter_name(path) or path.parent.name
+        if name not in SKILLS:
+            continue
+        if path == shared / name / "SKILL.md" and digest(content(path)) == recorded.get(f"skills/{name}/SKILL.md"):
+            continue
+        yield path, name
+
+
 def check_names(cli, config, skills, owned, home):
     names = {"devbox-" + role for role in ROLES}
     if cli == "codex":
         roles = codex_roles(config, home)
     else:
-        roles = ((p, frontmatter_name(p)) for p in (config / "agents").rglob("*.md") if p not in owned)
+        roles = markdown_roles(cli, config / "agents")
     for path, name in roles:
         if isinstance(name, str) and name in names and path.resolve() not in owned:
             raise Conflict(f"Custom agent {name} already exists at {path}. Rename it in the agent file "
                            "or its role declaration, or choose a separate CLI directory.")
     if cli == "codex":
         declarations = codex_skills(skills, config / "skills")
+    elif cli == "copilot":
+        declarations = copilot_skills(config, home)
     else:
         # Flat Markdown commands and command folders with a skill.md entry both
         # expose the bare name. Other nested commands use a colon-qualified name.
@@ -134,7 +221,7 @@ def check_names(cli, config, skills, owned, home):
 
 
 def frontmatter_name(path):
-    with path.open(encoding="utf-8", errors="replace") as f:
+    with path.open(encoding="utf-8-sig", errors="replace") as f:
         if f.readline().strip() != "---":
             return None
         lines = []

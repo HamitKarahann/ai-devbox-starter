@@ -224,12 +224,15 @@ def cwd_dependent_aws_profiles(paths):
     return dependent
 
 
-def native_settings(path, encoding="utf-8"):
+def native_settings(path, encoding="utf-8", *, trailing_commas=False):
     # Match complete JSON strings before removing comments so values such as
     # URLs and comment-like strings survive.
-    tokens = r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*[\s\S]*?\*/'
+    string = r'"(?:[^"\\]|\\.)*"'
+    tokens = string + r'|//[^\r\n]*|/\*[\s\S]*?\*/'
     clean = re.sub(tokens, lambda m: m[0] if m[0][0] == '"' else re.sub(r'[^\r\n]', ' ', m[0]),
                    path.read_text(encoding=encoding))
+    if trailing_commas:
+        clean = re.sub(string + r'|,(?=\s*[}\]])', lambda m: '' if m[0] == ',' else m[0], clean)
     return json.loads(clean)
 
 

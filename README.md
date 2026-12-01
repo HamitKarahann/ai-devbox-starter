@@ -6,11 +6,13 @@ full-stack toolchains. It supports both `amd64` and `arm64`.
 ## Included tools
 
 The [global agent toolkit](agent-toolkit/README.md) installs five shared roles
-and the context-budget and agent-council skills for Codex and Claude Code.
+and the context-budget and agent-council skills for Codex, Claude Code and GitHub Copilot CLI.
 The image includes the RTK OSS command filter and `devbox-council` for joint
 decisions among the nine agent CLIs. After startup, run
-`docker compose exec ai-devbox devbox-toolkit install --cli both` to configure
-the current container user's persistent home.
+`docker compose exec ai-devbox devbox-toolkit install --cli all` to configure
+the current container user's persistent home. To add Copilot to an existing
+Codex and Claude setup, use `--cli copilot`. Start `copilot` in any repository
+and open `/agent` to see the five `devbox-*` roles.
 
 ### AI agents
 

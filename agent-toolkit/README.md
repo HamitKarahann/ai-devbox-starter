@@ -1,21 +1,21 @@
 # Devbox agent toolkit
 
-Start Codex or Claude Code in any repository inside the devbox. The main session coordinates five available roles. A small user instruction points to the development workflow on demand. The toolkit also installs `devbox-context-budget` and `agent-council`. Any terminal-capable devbox agent can coordinate a council through `devbox-council`.
+Start Codex, Claude Code or GitHub Copilot CLI in any repository inside the devbox. The main session coordinates five available roles. A small user instruction points to the development workflow on demand. The toolkit also installs `devbox-context-budget` and `agent-council`. Any terminal-capable devbox agent can coordinate a council through `devbox-council`.
 
 ## Install or update
 
 From the starter checkout, with its devbox running on the new image:
 
 ```sh
-docker compose exec ai-devbox devbox-toolkit install --cli both --dry-run
-docker compose exec ai-devbox devbox-toolkit install --cli both
+docker compose exec ai-devbox devbox-toolkit install --cli all --dry-run
+docker compose exec ai-devbox devbox-toolkit install --cli all
 ```
 
-Use `--cli codex` or `--cli claude` for one client. Start a fresh CLI session. For updates, rebuild the image with `make update`, then repeat the install command. The manifest distinguishes maintained files from user edits. Run the preview as the intended container user so it can report inaccessible destinations. The actual install also tests whether it can preserve the ownership and permissions of existing files. To remove only toolkit configuration:
+Choose `--cli codex`, `--cli claude` or `--cli copilot` for one client. The legacy `--cli both` and omitted selector still target Codex and Claude. Use `--cli all` to include Copilot. Start a fresh CLI session. For updates, rebuild the image with `make update`, then repeat the install command. The manifest distinguishes maintained files from user edits. Run the preview as the intended container user so it can report inaccessible destinations. The actual install also tests whether it can preserve the ownership and permissions of existing files. To remove only toolkit configuration:
 
 ```sh
-docker compose exec ai-devbox devbox-toolkit uninstall --cli both --dry-run
-docker compose exec ai-devbox devbox-toolkit uninstall --cli both
+docker compose exec ai-devbox devbox-toolkit uninstall --cli all --dry-run
+docker compose exec ai-devbox devbox-toolkit uninstall --cli all
 ```
 
 To install directly from a mounted checkout, start in the repository root **inside Ubuntu**. Provision missing system dependencies as root:
@@ -36,8 +36,8 @@ export PATH="$HOME/.local/bin:$PATH"
   set -e
   test "$launcher" -ef "$source_cli" || ln -sT -- "$source_cli" "$launcher"
   devbox-council guide
-  ./agent-toolkit/install.py install --cli both --dry-run
-  ./agent-toolkit/install.py install --cli both
+  ./agent-toolkit/install.py install --cli all --dry-run
+  ./agent-toolkit/install.py install --cli all
 )
 ```
 
@@ -46,10 +46,10 @@ Keep this checkout mounted at the same path. The symlink picks up updates there.
 Compose's default user is root, with a named volume mounted at `/root`. For a numeric UID, give that user a writable persistent home, set `HOME` for both installation and the CLI process, and run the installer as that UID. For example, given an existing user-owned volume mounted at `/home/dev`:
 
 ```sh
-docker compose exec --user 1001:1001 -e HOME=/home/dev ai-devbox devbox-toolkit install --home /home/dev --cli both
+docker compose exec --user 1001:1001 -e HOME=/home/dev ai-devbox devbox-toolkit install --home /home/dev --cli all
 ```
 
-The UID and path above are examples. `--home` ignores the caller's CLI directory overrides. For custom locations, use `--codex-dir '/path with spaces/codex'` or `--claude-dir '/path with spaces/claude'` and start the respective CLI with that same `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. When an explicitly selected directory differs from the one in the manifest, the installer reports both paths and prints the command for removing the old installation. It checks both `$HOME/.agents/skills` and `$CODEX_HOME/skills` for conflicting Codex skills. Persist custom directories outside the home separately.
+The UID and path above are examples. `--home` ignores the caller's CLI directory overrides. For custom locations, use `--codex-dir '/path with spaces/codex'`, `--claude-dir '/path with spaces/claude'` or `--copilot-dir '/path with spaces/copilot'` and start the respective CLI with the matching `CODEX_HOME`, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`. When an explicitly selected directory differs from the one in the manifest, the installer reports both paths and prints the command for removing the old installation. It checks both `$HOME/.agents/skills` and `$CODEX_HOME/skills` for conflicting Codex skills. Persist custom directories outside the home separately.
 
 ## Start a feature
 
@@ -57,18 +57,20 @@ The UID and path above are examples. `--home` ignores the caller's CLI directory
 
 Use the project's existing feature records when available. The coordinator owns the repository-local brief, design, status, findings and checkpoint. Only shared instructions and blank templates are installed globally. A coder can request verification, the reviewer returns a verdict, and the coordinator records it.
 
+In a new Copilot session, open `/agent` to see the five roles. For example, ask “Coordinate this feature. Have devbox-researcher inspect the repository and devbox-reviewer review the integrated change.” To work directly with a single role, start `copilot --agent devbox-reviewer`.
+
 ## Source and generated files
 
 | Source | Installation |
 | --- | --- |
-| `roles/*.md` | Each role's first paragraph is its description and the rest its instructions. Codex receives `$CODEX_HOME/agents/devbox-*.toml`. Claude receives `$CLAUDE_CONFIG_DIR/agents/devbox-*.md`. |
-| `adapters/{codex,claude}/models.toml` | Role models and coordinator preferences. Edit a mapping and reinstall. For your own persistent copy, pass `--models-dir <directory>` containing `codex/models.toml` and/or `claude/models.toml`. |
-| `workflows/feature-development.md`, `templates/feature/` | Copied below each selected CLI's config directory in `devbox-toolkit/`. The coordinator pointer is a delimited block in global `AGENTS.md` (a nonempty `AGENTS.override.md` takes priority) or `CLAUDE.md`. |
-| `skills/devbox-context-budget/SKILL.md` | Codex discovers it in `$HOME/.agents/skills/`, Claude in its config directory's `skills/`. Invoke as `$devbox-context-budget` in Codex or `/devbox-context-budget` in Claude. |
-| `skills/agent-council/SKILL.md` | The same installer destinations expose `$agent-council` in Codex and `/agent-council` in Claude. Clients that discover personal skills in `~/.agents/skills/` can load this copy. `devbox-council guide` prints the same instructions for every CLI. |
-| `adapters/__init__.py` | Generates the two native agent formats and declares CLI-specific settings. Add a supported adapter here when its discovery and configuration have been verified. |
+| `roles/*.md` | Each role's first paragraph is its description and the rest its instructions. Codex receives `$CODEX_HOME/agents/devbox-*.toml`. Claude receives `$CLAUDE_CONFIG_DIR/agents/devbox-*.md`. Copilot receives `$COPILOT_HOME/agents/devbox-*.agent.md` with repository instructions enabled for delegated tasks. |
+| `adapters/{codex,claude,copilot}/models.toml` | Role models and coordinator preferences. Edit a mapping and reinstall. For your own persistent copy, pass `--models-dir <directory>` containing a `<cli>/models.toml` for each selected client. |
+| `workflows/feature-development.md`, `templates/feature/` | Copied below each selected CLI's config directory in `devbox-toolkit/`. The coordinator pointer is a delimited block in global `AGENTS.md` (a nonempty `AGENTS.override.md` takes priority) or in the personal `CLAUDE.md` or `copilot-instructions.md`. |
+| `skills/devbox-context-budget/SKILL.md` | Codex discovers it in `$HOME/.agents/skills/`, Claude and Copilot in their own config directory’s `skills/`. Invoke as `$devbox-context-budget` in Codex or `/devbox-context-budget` in Claude or Copilot. |
+| `skills/agent-council/SKILL.md` | The same installer destinations expose `$agent-council` in Codex and `/agent-council` in Claude or Copilot. Clients that discover personal skills in `~/.agents/skills/` can load this copy. `devbox-council guide` prints the same instructions for every CLI. |
+| `adapters/__init__.py` | Generates native agent profiles and declares CLI-specific settings. Add a supported adapter here when its discovery and configuration have been verified. |
 
-Personal CLI directories default to `~/.codex` and `~/.claude`. User and project instructions still apply. Existing unrelated agents, settings and hooks are preserved. Release files use the `devbox-` namespace. Before writing, the installer checks the names of Codex roles, including roles referenced by `config_file`, and personal Claude commands that already provide `/devbox-context-budget`. A collision reports the path and a resolution. Save a customized generated role under a new filename **and role name** before restoring or uninstalling it. [Codex role configuration](https://developers.openai.com/codex/config-reference/) · [Claude skill and command precedence](https://code.claude.com/docs/en/skills#resolve-skills-that-share-a-name)
+Personal CLI directories default to `~/.codex`, `~/.claude` and `~/.copilot`. User and project instructions still apply. Existing unrelated agents, settings and hooks are preserved. Release files use the `devbox-` namespace. Before writing, the installer checks the names of Codex roles, including roles referenced by `config_file`, and personal Claude commands that already provide `/devbox-context-budget`. A collision reports the path and a resolution. Save a customized generated role under a new filename **and role name** before restoring or uninstalling it. [Codex role configuration](https://developers.openai.com/codex/config-reference/) · [Claude skill and command precedence](https://code.claude.com/docs/en/skills#resolve-skills-that-share-a-name)
 
 Each adapter's manifest records generated file hashes and the specific settings, hook and instruction block it owns under `$HOME/.local/share/devbox-agent-toolkit/`. The installer checks destination permissions before publishing changes. A private backup records original bytes, ownership, mode and POSIX access ACLs. Uninstall restores earlier managed values, preserves later user edits and reports which files or settings it kept. Private backups remain available there after uninstall. Backups may contain sensitive settings.
 
@@ -124,6 +126,8 @@ A missing or unreadable candidate file leaves the completed rounds intact. Corre
 The Codex mappings use Astra for coordination, design and review, and Sol for research, coding and refactoring. Coordination and research use medium reasoning, the remaining roles use high. Codex CLI 0.172.0 advertised both GPT-6.2 IDs and both efforts in this container's model catalog. If a target catalog exists, installation checks the selections against it. A fresh home has no account catalog until the CLI signs in. Project settings, provider access and managed policies can affect effective models. The installer configures no fallback provider or model. [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [Codex configuration schema](https://developers.openai.com/codex/config-schema.json) · [Personal skills](https://learn.chatgpt.com/docs/build-skills)
 
 Claude uses the documented `opus` alias for the coordinator, architect and reviewer and `sonnet` for the other roles. Both aliases answered a small request with the installed Claude Code 2.1.330 and this account. Alias resolution and access depend on the provider and account. [Claude models](https://code.claude.com/docs/en/model-config) · [Personal subagents](https://code.claude.com/docs/en/sub-agents) · [Personal skills](https://code.claude.com/docs/en/skills)
+
+Copilot’s five roles inherit the model selected in the current session. To pin one role, choose an explicit session model and set the role’s `model` in the Copilot mapping. The generated profile requires that model at dispatch. In Auto mode, Copilot uses the session’s resolved model for subagents. The installer leaves the user's Copilot settings and hooks in place. The coordinator schedules at most five active workers. Copilot also supports a personal `subagents.maxConcurrency` setting on plans with usage-based billing. Users can set it to five or a lower limit. [GitHub Copilot CLI configuration](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) · [Custom agent profiles](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agents-reference)
 
 The coordinator schedules up to three coders and at most five total subagents. Codex enforces `agents.max_concurrent_threads_per_session = 5` for open spawned threads, excluding the coordinator. The installer recognizes the existing legacy `max_threads` spelling. Claude's native `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=5` setting caps ordinary Agent tool spawns in supported versions (2.1.217+). In Claude, ultracode is exempt, resumes and manual forks can exceed the cap, and workflow agents and team sessions have separate limits. In those cases the coordinator must enforce the ceiling by scheduling. Neither client grants file isolation merely because a worker exists. [Codex concurrency](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [Claude concurrent subagent limit](https://code.claude.com/docs/en/sub-agents#concurrent-subagent-limit)
 

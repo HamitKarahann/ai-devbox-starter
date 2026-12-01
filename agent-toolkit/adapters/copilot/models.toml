@@ -1,0 +1,7 @@
+# An empty table uses the current Copilot session model. To pin a role, set
+# its model to an identifier available to your Copilot account or provider.
+researcher = {}
+architect = {}
+coder = {}
+reviewer = {}
+refactorer = {}

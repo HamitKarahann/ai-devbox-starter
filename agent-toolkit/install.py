@@ -10,7 +10,7 @@ import shutil
 import sys
 
 sys.dont_write_bytecode = True
-from adapters import SKILLS, check_names, generate, load_models, native_settings
+from adapters import CONFIG_ENV, SKILLS, check_names, generate, load_models, native_settings
 from settings import RTK_EXECUTABLE, configure
 from storage import Conflict, Plan, content, digest, encode, recover
 
@@ -19,13 +19,14 @@ BEGIN = "<!-- devbox-agent-toolkit:begin -->"
 END = "<!-- devbox-agent-toolkit:end -->"
 
 
-def guide(path, workflow, previous, remove, plan):
+def guide(path, workflow, previous, remove, plan, cli):
     raw = content(path)
     current = (raw or b"").decode()
+    tools = "" if cli == "copilot" else " RTK filters supported shell output; `rtk proxy` preserves raw output."
     block = (f"\n\n{BEGIN}\nFor coordinated feature work, act as the coordinator. "
              f"Read the workflow at `{workflow}` on demand. Follow repository instructions. "
              "Only the coordinator writes project-local feature records. "
-             "Use up to five subagents. RTK filters supported shell output; `rtk proxy` preserves raw output.\n"
+             f"Use up to five subagents.{tools}\n"
              f"{END}\n")
     old = previous.get("block")
     if old and current.count(old) != 1:
@@ -58,7 +59,7 @@ def plan_adapter(args, cli, home, plan):
     if raw_manifest is None and remove:
         return
     prev = json.loads(raw_manifest) if raw_manifest is not None else {}
-    env_key = "CODEX_HOME" if cli == "codex" else "CLAUDE_CONFIG_DIR"
+    env_key = CONFIG_ENV[cli]
     config_arg = getattr(args, cli + "_dir")
     env_dir = os.environ.get(env_key) if args.home is None else None
     config = Path(config_arg or env_dir or prev.get("config") or home / ("." + cli)).expanduser().resolve()
@@ -92,7 +93,8 @@ def plan_adapter(args, cli, home, plan):
         for skill in SKILLS:
             relative = f"skills/{skill}/SKILL.md"
             wanted[relative] = (SOURCE / relative).read_bytes()
-        fields = native_settings(cli, models["coordinator"], config)
+        if cli != "copilot":
+            fields = native_settings(cli, models["coordinator"], config)
     for key in sorted(old_files.keys() | wanted.keys()):
         path = target(key)
         before = content(path)
@@ -118,14 +120,14 @@ def plan_adapter(args, cli, home, plan):
     prior_guide = prev.get("guide", {})
     name = prior_guide.get("file")
     if not remove:
-        active = "CLAUDE.md"
+        active = "copilot-instructions.md" if cli == "copilot" else "CLAUDE.md"
         if cli == "codex":
             override = content(safe_child(config, "AGENTS.override.md"))
             active = "AGENTS.override.md" if override and override.strip() else "AGENTS.md"
         if name and name != active:
             raise Conflict(f"The active guidance has moved to {active}. Uninstall and reinstall {cli} to move the managed block.")
         name = active
-    guidance = guide(safe_child(config, name), workflow, prior_guide, remove, plan)
+    guidance = guide(safe_child(config, name), workflow, prior_guide, remove, plan, cli)
     manifest = dict(version=1, config=str(config), files={k: digest(v) for k, v in wanted.items()},
                     settings=settings, guide=guidance)
     plan.put(state_file, raw_manifest, None if remove else encode(manifest))
@@ -134,11 +136,12 @@ def plan_adapter(args, cli, home, plan):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["install", "uninstall"])
-    parser.add_argument("--cli", choices=["codex", "claude", "both"], default="both")
+    parser.add_argument("--cli", choices=[*CONFIG_ENV, "both", "all"], default="both",
+                        help="one client, both (Codex and Claude, the default), or all three")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--home", type=Path, help="existing target user's home; ignores caller's CLI directory overrides")
-    parser.add_argument("--codex-dir", type=Path)
-    parser.add_argument("--claude-dir", type=Path)
+    for cli in CONFIG_ENV:
+        parser.add_argument(f"--{cli}-dir", type=Path)
     parser.add_argument("--models-dir", type=Path, help="directory containing <cli>/models.toml")
     args = parser.parse_args()
     home = (args.home or Path.home()).expanduser().resolve(strict=True)
@@ -153,10 +156,11 @@ def main():
             if args.dry_run:
                 raise Conflict("Pending installation. Rerun without --dry-run to resume its recorded changes.")
             recover(state, home=home)
-        if args.action == "install" and not args.dry_run and not shutil.which(RTK_EXECUTABLE):
+        clients = {"both": ("codex", "claude"), "all": tuple(CONFIG_ENV)}.get(args.cli, (args.cli,))
+        if args.action == "install" and not args.dry_run and args.cli != "copilot" and not shutil.which(RTK_EXECUTABLE):
             raise Conflict(f"Cannot execute {RTK_EXECUTABLE}. Use the devbox image or run scripts/install-rtk.sh inside Ubuntu first.")
         plan = Plan(state, home=home)
-        for cli in (("codex", "claude") if args.cli == "both" else (args.cli,)):
+        for cli in clients:
             plan_adapter(args, cli, home, plan)
         plan.commit(args.dry_run)
     finally:
