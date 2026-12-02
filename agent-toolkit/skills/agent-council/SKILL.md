@@ -41,4 +41,8 @@ Each discussion owns a unique `decisions/<decision-id>/` directory. It contains 
 
 In the final chat reply, lead with the status and decision or remaining alternatives. Give **each selected participant** a named entry. Quote their own short summary of their proposal and cross-review, followed by their verdict and their stated reason or a clearly marked verbatim excerpt. Preserve qualifications, changes of mind and all blocking objections. Link to that participant's round and vote files. If the participant omitted a summary, quote a short contiguous excerpt and label it as such. If a response or vote is missing, state which one is missing. Keep quotations in the original language and label any requested translation separately.
 
-End with the coordinator's assessment, supporting evidence, required validation and next architect or PM task. A participant's view must be traceable to their own recorded words. Use the three scheduled rounds to obtain the summaries. Implementation still needs its own tests and independent review.
+End with the coordinator's assessment, supporting evidence and any required validation. A participant's view must be traceable to their own recorded words. Use the three scheduled rounds to obtain the summaries.
+
+## After agreement
+
+For a decision-only request, finish with the report. When the user has also authorized implementation after agreement, follow the installed devbox feature workflow. Pass the agreed candidate and its acceptance checks to the native coder, then give the integrated result to a separate native reviewer. For a Copilot coordinator, include `Council run: <run-id>` on its own line in each native task prompt, using the agreed run directory's basename. Before delivery, verify the actual handoffs with `devbox-toolkit verify-copilot-handoffs --run-dir "$run"`, where `run` is the agreed run directory. Report missing evidence and the results of the feature's acceptance checks.

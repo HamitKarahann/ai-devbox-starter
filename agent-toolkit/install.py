@@ -33,6 +33,13 @@ def coordinator_text(workflow, cli):
             "Only the coordinator writes project-local feature records. Use up to five subagents.")
     if cli in ("codex", "claude"):
         text += " RTK filters supported shell output; `rtk proxy` preserves raw output."
+    if cli == "copilot":
+        text += (" In the main Copilot session, dispatch implementation with the native `task` tool "
+                 "using `agent_type=devbox-coder` and `mode=sync`. After the coder returns, dispatch "
+                 "`agent_type=devbox-reviewer` in `mode=sync` on the integrated changes. "
+                 "If either dispatch is unavailable, report the blocker and stop that workflow. "
+                 "Before reporting the handoffs, run `devbox-toolkit verify-copilot-handoffs` as described "
+                 "in the workflow and report any missing evidence.")
     return text
 
 
@@ -184,8 +191,11 @@ def plan_adapter(args, cli, home, plan):
 
 
 def main():
+    if sys.argv[1:2] == ["verify-copilot-handoffs"]:
+        from copilot_handoffs import main as verify_copilot_handoffs
+        return verify_copilot_handoffs(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["roles", "install", "uninstall"])
+    parser.add_argument("action", choices=["roles", "install", "uninstall", "verify-copilot-handoffs"])
     parser.add_argument("--cli", choices=[*CLIENTS, "both", "all"],
                         help="one client, both (Codex and Claude), or all clients. Defaults to all for roles and both for install/uninstall")
     parser.add_argument("--dry-run", action="store_true")
@@ -194,6 +204,8 @@ def main():
         parser.add_argument(f"--{cli}-dir", type=Path)
     parser.add_argument("--models-dir", type=Path, help="directory containing <cli>/models.toml")
     args = parser.parse_args()
+    if args.action == "verify-copilot-handoffs":
+        parser.error("Place verify-copilot-handoffs before its options.")
     listing = args.action == "roles"
     selection = args.cli or ("all" if listing else "both")
     clients = {"both": ("codex", "claude"), "all": CLIENTS}.get(selection, (selection,))

@@ -25,23 +25,36 @@ apt-get update && apt-get install -y python3-tomlkit python3-yaml
 ./scripts/install-rtk.sh
 ```
 
-As the intended CLI user, put the council launcher on your path and then install the configuration:
+As the intended CLI user, put the checkout launchers on your path and then install the configuration:
 
 ```sh
-mkdir -p "$HOME/.local/bin"
-launcher="$HOME/.local/bin/devbox-council"
-source_cli="$(pwd -P)/agent-toolkit/council_cli.py"
 export PATH="$HOME/.local/bin:$PATH"
+hash -r
 (
   set -e
-  test "$launcher" -ef "$source_cli" || ln -sT -- "$source_cli" "$launcher"
+  launcher_dir="$HOME/.local/bin"
+  source_dir="$(pwd -P)/agent-toolkit"
+  mkdir -p -- "$launcher_dir"
+
+  link_launcher() {
+    launcher="$launcher_dir/$1"
+    target="$source_dir/$2"
+    if [ -L "$launcher" ] && [ "$launcher" -ef "$target" ]; then
+      return 0
+    fi
+    test -x "$target"
+    ln -sT -- "$target" "$launcher"
+  }
+
+  link_launcher devbox-council council_cli.py
+  link_launcher devbox-toolkit install.py
   devbox-council guide
-  ./agent-toolkit/install.py install --cli all --dry-run
-  ./agent-toolkit/install.py install --cli all
+  devbox-toolkit install --cli all --dry-run
+  devbox-toolkit install --cli all
 )
 ```
 
-Keep this checkout mounted at the same path. The symlink picks up updates there. If the link command reports an existing file, inspect it and resolve the name before continuing. Ensure `$HOME/.local/bin` is on the PATH of future CLI sessions, including non-login shells. To remove the checkout launcher after uninstalling the toolkit, remove that symlink from `$HOME/.local/bin`.
+Keep this checkout mounted at the same path. The launchers pick up code updates there. After updating the checkout, rerun `devbox-toolkit install --cli all` and start a fresh CLI session to load the updated profiles and instructions. Keep `$HOME/.local/bin` first on `PATH` in future CLI sessions, including non-login shells. If link creation reports an existing path, inspect it and resolve the collision before retrying. To remove the checkout setup, run `devbox-toolkit uninstall --cli all` first, then remove the `devbox-toolkit` and `devbox-council` checkout symlinks from `$HOME/.local/bin`.
 
 Compose's default user is root, with a named volume mounted at `/root`. For a numeric UID, give that user a writable persistent home, set `HOME` for both installation and the CLI process, and run the installer as that UID. For example, given an existing user-owned volume mounted at `/home/dev`:
 
@@ -59,7 +72,9 @@ The request itself authorizes the handoff. If the user asks for a joint decision
 
 Use the project's existing feature records when available. The coordinator owns the repository-local brief, design, status, findings and checkpoint. Only shared instructions and blank templates are installed globally. A coder can request verification, the reviewer returns a verdict, and the coordinator records it.
 
-In a new Copilot session, open `/agent` to see the five roles. For example, ask “Coordinate this feature. Have devbox-researcher inspect the repository and devbox-reviewer review the integrated change.” To work directly with a single role, start `copilot --agent devbox-reviewer`.
+In a new Copilot session, open `/agent` to see the five roles. For example, ask “Have devbox-coder implement this feature, then have a separate devbox-reviewer review the integrated change.” To work directly with a single role, start `copilot --agent devbox-reviewer`.
+
+Run `devbox-toolkit verify-copilot-handoffs` before delivering a coordinated change from Copilot. It checks the latest root user request in the current session for completed native coder and reviewer tasks. To audit a previous session, pass `--session <copilot-session-uuid>`. To select an earlier request in that session, also pass `--request <root-user-event-uuid>`. For a council-backed change, pass `--run-dir <path-to-agreed-run>` to check that both task prompts reference the agreed decision. Cite the actual handoffs and report any missing evidence. Use the review and acceptance checks to assess the implementation.
 
 ## Source and generated files
 
