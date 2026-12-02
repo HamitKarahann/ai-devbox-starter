@@ -1,29 +1,31 @@
-# Copilot ile .NET hava tahmini API’si oluştur
+# Copilot ile Codex ve Claude’a danışarak .NET hava tahmini API’si oluştur
 
 ## Copilot sohbetine tek mesaj gönder
 
 Devbox içinde açık olan **Copilot sohbetine** şu mesajı yapıştır:
 
 ```text
-/workspace altında yeni bir klasörde WeatherForecastApi adında bir .NET 10 Minimal API oluştur.
-GET /weatherforecast şu örnek tahmini JSON olarak döndürsün:
+Koordinatör sen ol. /workspace altında yeni bir klasör aç. Hedefimiz WeatherForecastApi
+adında küçük bir .NET 10 projesi. GET /weatherforecast şu sabit JSON’u döndürsün:
 {"city":"Ankara","temperatureC":18,"summary":"Güneşli"}
 
-Projeyi derle. Devbox içinde 0.0.0.0 üzerinde, Compose’un yayımladığı boş bir portta çalıştır (örneğin 3001).
-Adrese gerçek bir GET isteği gönder. HTTP 200 ve beklenen JSON’u doğrulayınca
-projeyi nerede oluşturduğunu ve tarayıcımda açabileceğim adresi göster.
+Kodu yazmadan önce agent-council ile hem Codex’e hem Claude’a ayrı ayrı sor:
+“Bu tek uç nokta için Minimal API mi, controller mı daha uygun? Neden? Nasıl test edelim?”
+Önce bu klasörde devbox-council list ile ikisini de kontrol et. Biri otomatik
+katılamıyorsa sebebini bildirip dur. Görüşme için üç turda en fazla altı çağrı kullan.
+Önce bağımsız önerilerini al, sonra birbirlerinin gerekçelerini değerlendirsinler.
+Son turda aynı yaklaşım ve test planına oy versinler. Her birinin gerekçesini
+kendi sözleriyle kısaca alıntıla, oyunu ve karar dosyasının yolunu göster.
+
+Yalnızca sonuç agreed ise seçtikleri yaklaşımla projeyi oluştur, derle ve çalıştır.
+Devbox’ta 0.0.0.0 üzerinde Compose’un yayımladığı boş bir portu kullan (örneğin 3001).
+Gerçek bir GET isteğiyle HTTP 200’ü ve JSON’u doğrula, tarayıcı adresini ver.
+Görüşme yarıda kalırsa engeli, anlaşamazlarsa kalan itirazı bildirip dur.
 ```
 
 Copilot 3001’i kullanırsa bilgisayarındaki tarayıcıda `http://localhost:3001/weatherforecast` adresini aç. Başka bir port kullanırsa son mesajındaki adresi aç.
 
 Copilot’u ilk kez açmak için bilgisayarındaki terminalden `docker exec -it ai-devbox bash` ile devbox’a gir, ardından `copilot` yaz. [Devbox kurulumu](../../README.md#quick-start)
-
-<details>
-<summary>Aynı örnekte Codex ve Claude da görüş versin</summary>
-
-Mesajın sonuna şunu ekle: “API’yi yazmadan önce Codex ve Claude’a bu yanıtı nasıl test edeceklerini sor. İkisi de otomatik katılabiliyorsa `agent-council` ile en fazla altı çağrı kullan. Ardından projeyi oluşturup çalıştır ve gerçek sonucu göster.”
-
-</details>
 
 <details>
 <summary>Devbox rollerini nasıl görürüm?</summary>
