@@ -411,13 +411,16 @@ COPY --chmod=0755 scripts/devbox-agents.py /usr/local/bin/devbox-agents
 COPY --chmod=0755 scripts/devbox-bash.sh /usr/local/bin/bash
 COPY --chmod=0644 scripts/devbox-bashrc.sh /usr/local/libexec/devbox/bashrc
 COPY --chmod=0644 scripts/devbox-agent-banner.sh /usr/local/libexec/devbox/agent-banner.sh
-RUN --mount=type=bind,source=scripts,target=/tmp/devbox-scripts set -eu; \
+# Preserve the checkout layout for tests that locate the root Makefile.
+RUN --mount=type=bind,source=scripts,target=/tmp/devbox-build-tests/scripts,readonly \
+    --mount=type=bind,source=Makefile,target=/tmp/devbox-build-tests/Makefile,readonly \
+    set -eu; \
     shortcuts=$(devbox-agents --list-shortcuts); \
     for shortcut in $shortcuts; do ln -s devbox-agents "/usr/local/bin/$shortcut"; done; \
     for rc in /etc/bash.bashrc /etc/zsh/zshrc; do \
         printf '\n. /usr/local/libexec/devbox/agent-banner.sh\n' >> "$rc"; \
     done; \
-    /usr/bin/python3 -B -m unittest discover -s /tmp/devbox-scripts/tests
+    /usr/bin/python3 -B -m unittest discover -s /tmp/devbox-build-tests/scripts/tests
 RUN chmod -R a+rX /usr/local/share/devbox-agent-toolkit \
     && chmod 0755 /usr/local/share/devbox-agent-toolkit/{install,council_cli,workflow_cli}.py \
     && ln -s /usr/local/share/devbox-agent-toolkit/install.py /usr/local/bin/devbox-toolkit \
