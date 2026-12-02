@@ -18,7 +18,6 @@ from council_transport import PARTICIPANTS, probe, run_participant
 from storage import Conflict, atomic, check_path, file_info, sync_directory
 
 
-TIMEOUT = 180
 MAX_INPUT_BYTES = 64 * 1024
 MAX_PACKET_BYTES = 256 * 1024
 FINAL = {'agreed', 'needs_user_decision', 'blocked'}
@@ -379,7 +378,7 @@ class Council:
 
             try:
                 reply = run_participant(name, self.artifact(call['packet']), diagnostics,
-                                        timeout=TIMEOUT, before_dispatch=before_dispatch)
+                                        before_dispatch=before_dispatch)
             except Exception as exc:
                 raise RunError(f'{name} failed in round {number}: {exc}; diagnostics: {diagnostics.relative_to(self.path)}') from exc
             for stream in ('stdout', 'stderr'):
@@ -494,16 +493,14 @@ class Council:
         self.reserve(call)
         self.save()
         # Use a timestamp from this filesystem for the manual reply check.
-        # The wall clock separately measures the participant's turn deadline.
         call['min_mtime_ns'] = (self.path / 'state.json').stat().st_mtime_ns
         self.save()
         version = self.state['probes'][name]['version']
-        deadline = datetime.fromtimestamp(call['issued_ns'] / 10**9 + TIMEOUT, timezone.utc)
         reply_file = self.path / 'inbox' / f'{name}-round-{self.state["round"]}.md'
         print(f'Manual relay for {name} ({version}). Consult devbox-council guide and list. Verify the native '
               'executable, version, help and authentication. Use its own fresh authenticated session; submit '
-              f'the packet once with tools disabled. Submit its unedited reply before {deadline:%H:%M:%S UTC} '
-              f'({TIMEOUT} seconds). For example, create the inbox and save the reply to {reply_file}. '
+              'the packet once with tools disabled. Submit its unedited reply. '
+              f'For example, create the inbox and save the reply to {reply_file}. '
               'If unavailable, use devbox-council block RUN --reason TEXT.', file=sys.stderr)
         print(packet, end='')
 
@@ -513,8 +510,7 @@ class Council:
             self.check_input_path(supplied)
             reply = read_project_file(self.root, supplied)
         except (OSError, RunError, RuntimeError, UnicodeError) as exc:
-            raise UsageError(f'Cannot read manual reply {supplied}: {exc}. Correct --file and retry '
-                             'within the original packet deadline.') from exc
+            raise UsageError(f'Cannot read manual reply {supplied}: {exc}. Correct --file and retry.') from exc
         if reply.resolved.is_relative_to(self.path.parent):
             if not reply.resolved.is_relative_to(self.path):
                 raise RunError('Another decision directory cannot supply a fresh manual response.')
@@ -665,13 +661,10 @@ class Council:
         if s['in_flight'] or s['status'] in ('initializing', 'preparing'):
             raise RunError('Interrupted council operation. The participant call will not be repeated.')
         if s['status'] == f'round_{s["round"]}':
-            now = time.time_ns()
             for name in s['participants']:
                 _, call = self.call(name)
                 if name not in s['manual'] and call['phase'] != 'done':
                     raise RunError(f'Interrupted automatic round for {name}; its call will not be repeated.')
-                if call['phase'] == 'issued' and now - call['issued_ns'] > TIMEOUT * 10**9:
-                    raise RunError(f'Manual packet for {name} timed out after {TIMEOUT} seconds.')
             self.complete_round()
         if s['status'] in FINAL | {'awaiting_confirmation'} and (s.get('pending_report') or info is None):
             self.report(live_inputs=not closed)

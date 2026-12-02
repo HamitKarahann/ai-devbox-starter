@@ -92,14 +92,21 @@ fresh sessions with their own tool restrictions.
 
 ## Quick start
 
-Use Docker Compose 2.30 or later. From a new checkout, initialize its hostname
-and empty credentials file once, then start the service.
+Use Docker Compose 2.30 or later. Start the service directly from a new checkout.
 
 ```bash
-./scripts/init-devbox.sh >/dev/null
 docker compose up --wait
 docker compose exec ai-devbox bash
 ```
+
+`docker compose up` uses the Compose project name as the container hostname by
+default. If the project name contains underscores or exceeds 63 characters,
+set a DNS-compatible hostname in the project's `.env`, for example
+`DEVBOX_HOSTNAME=devbox-a`. An exported `DEVBOX_HOSTNAME` takes precedence.
+
+For a checkout with an existing `.devbox/identity.yaml`, run `make init` once
+before recreating the container. If `.env` has no `DEVBOX_HOSTNAME` entry,
+`make init` saves the legacy hostname there without restarting the container.
 
 `--wait` returns when the devbox has prepared its home for exec sessions.
 By default, each `docker compose up` builds from the current Ubuntu 24.04 base
@@ -108,10 +115,9 @@ is running. This requires internet access and can take several minutes per run.
 When the image changes, Compose recreates the container. Keep your work in
 `/workspace` and your settings in the persistent home volume.
 
-Equivalent helpers:
-
 ```bash
-make up          # initialize, build and start
+make init        # migrate a legacy hostname, if present
+make up          # migrate if needed, build and start
 make shell       # open a shell
 make versions    # print installed versions
 make update      # clean, no-cache rebuild of everything
@@ -171,12 +177,13 @@ DEVBOX_FRESH_BUILD=false
 
 Compose tags the image with its project name. Once this checkout has built its
 image, run `docker compose up --wait --no-build --pull never` to start it offline.
-Use the same project name for both commands. For checkouts with the same
-directory name, choose distinct Compose project names, such as `devbox-a` and
-`devbox-b`. Both use the container name `ai-devbox` and host ports 3000,
-3001 and 5173. To switch, run `docker compose -p devbox-a down` in the first
-checkout before running `docker compose -p devbox-b up --wait` in the initialized
-second checkout. The first project's named home volume survives `down`.
+Use the same project name for both commands. Checkouts with the same project
+name can share the default hostname. Use distinct project names, such as
+`devbox-a` and `devbox-b`, to keep their images and home volumes separate.
+Both use the container name `ai-devbox` and host ports 3000, 3001 and 5173.
+To switch, run `docker compose -p devbox-a down` in the first checkout before
+running `docker compose -p devbox-b up --wait` in the second. The first
+project's named home volume survives `down`.
 
 For an explicit refresh of only the agents in a running container, use
 `docker compose exec ai-devbox update-agent-clis`. This runs installers with
@@ -247,13 +254,26 @@ lttng destroy
 
 ## Authentication
 
-Put each credential you want inside the devbox in `.devbox/credentials.env`
-as an unquoted, literal `KEY=value` line. The file starts empty. See
-`.env.example` for supported key names. If upgrading, move the keys you want
-to forward from your old `.env` into this file. Omit unused names entirely
-so agents such as Gemini can read their saved logins. Use
-`KIMI_API_KEY` for Kimi and `QWENCLOUD_API_KEY` for a Qwen provider configured
-to read it.
+To pass credentials into the devbox, create the optional
+`.devbox/credentials.env` file with private permissions from the repository root.
+
+```bash
+(
+  umask 077
+  mkdir -p .devbox || exit
+  if [[ ! -e .devbox/credentials.env && ! -L .devbox/credentials.env ]]; then
+    set -o noclobber
+    : > .devbox/credentials.env
+  fi
+)
+```
+
+Add unquoted, literal `KEY=value` lines. See `.env.example` for supported key
+names. If upgrading, move the keys you want to forward from your old `.env`
+into this file. Omit unused names entirely so agents such as Gemini can read
+their saved logins. Use `KIMI_API_KEY` for Kimi and `QWENCLOUD_API_KEY` for
+a Qwen provider configured to read it.
+
 Run the command for your agent inside the devbox. For Codex, open the URL
 printed by the CLI in your host browser and enter the one-time code.
 
@@ -270,10 +290,13 @@ kimi
 
 `/root` uses the project's persistent `ai_devbox_home` volume, so logins and
 CLI settings survive image rebuilds. Gemini's file-backed keychain uses the
-hostname. Keep this checkout's generated `.devbox/identity.yaml` when
-restoring its home volume. Initialize new installations separately. When
-upgrading from an older hostname, you may need to move
-`~/.gemini/gemini-credentials.json` to a backup and save the key again.
+hostname. When moving or restoring a Gemini installation, reuse the original
+home volume or its backup and keep the original hostname. Run
+`docker inspect --format '{{.Config.Hostname}}' ai-devbox` to find it while
+the container exists. Set `DEVBOX_HOSTNAME` in `.env` to that value if the
+project name changes. If a hostname change prevents Gemini from reading saved
+credentials, move `~/.gemini/gemini-credentials.json` to a backup and save the
+key again.
 Additional Python interpreters and tools installed with
 uv use `/root/.local/share/uv`, with launchers in `/root/.local/bin`. Cargo
 uses `/root/.cargo` for credentials, user configuration, and user-installed

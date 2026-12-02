@@ -1,4 +1,4 @@
-"""One Kimi Code ACP session. The council bounds the process group, stderr and wall time."""
+"""One Kimi Code ACP session with bounded output and process-group cleanup."""
 import json
 import os
 from pathlib import Path

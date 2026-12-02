@@ -21,7 +21,7 @@ class ParticipantSummaries(unittest.TestCase):
                 available=True, automatic=True, version='fixture', reason='')))
             calls = []
 
-            def turn(name, packet, diagnostics, timeout, *, before_dispatch):
+            def turn(name, packet, diagnostics, *, before_dispatch):
                 before_dispatch()
                 number = int(diagnostics.name.split('-')[0])
                 calls.append((name, number))

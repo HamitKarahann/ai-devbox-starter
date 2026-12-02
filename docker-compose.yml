@@ -1,8 +1,6 @@
 services:
   ai-devbox:
-    extends:
-      file: .devbox/identity.yaml
-      service: installation
+    hostname: "${DEVBOX_HOSTNAME:-${COMPOSE_PROJECT_NAME}}"
     pull_policy: build
     build:
       context: .
@@ -37,6 +35,7 @@ services:
       retries: 3
     env_file:
       - path: ./.devbox/credentials.env
+        required: false
         format: raw
     environment:
       TZ: Europe/Istanbul

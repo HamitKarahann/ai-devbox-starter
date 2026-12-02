@@ -38,9 +38,8 @@ class CouncilWorkflow(unittest.TestCase):
         return dict(participant=name, candidate_id=candidate_id, verdict=verdict, reason=reason,
                     blocking_objections=blockers if blockers is not None else [])
 
-    def native(self, name, prompt, artifacts, timeout, *, before_dispatch=lambda: None):
+    def native(self, name, prompt, artifacts, *, before_dispatch=lambda: None):
         before_dispatch()
-        self.assertEqual(timeout, 180)
         artifacts.mkdir()
         number = int(artifacts.name.split('-')[0])
         if number == 3:
@@ -310,10 +309,10 @@ class CouncilWorkflow(unittest.TestCase):
     def test_drift_during_vote_blocks_without_reusing_response(self):
         run = self.start()
         self.cmd('review', str(run))
-        def change(name, prompt, artifacts, timeout, *, before_dispatch):
+        def change(name, prompt, artifacts, *, before_dispatch):
             before_dispatch()
             Path('candidate.md').write_text('A different migration strategy.')
-            return self.native(name, prompt, artifacts, timeout)
+            return self.native(name, prompt, artifacts)
         self.invocation.side_effect = change
         self.cmd('vote', str(run), '--candidate', 'candidate.md', ok=False)
         self.assertIn('Project input changed', (run / 'decision.md').read_text())
@@ -447,11 +446,11 @@ class CouncilWorkflow(unittest.TestCase):
         run = self.start()
         self.cmd('review', str(run))
         report = run / 'decision.md'
-        def add_notes(name, prompt, artifacts, timeout, *, before_dispatch):
+        def add_notes(name, prompt, artifacts, *, before_dispatch):
             before_dispatch()
             if name == 'claude':
                 report.write_text('Private draft saved during the call.')
-            return self.native(name, prompt, artifacts, timeout)
+            return self.native(name, prompt, artifacts)
         self.invocation.side_effect = add_notes
         self.cmd('vote', str(run), '--candidate', 'candidate.md', ok=False)
         self.assertEqual(report.read_text(), 'Private draft saved during the call.')
@@ -520,7 +519,7 @@ class CouncilWorkflow(unittest.TestCase):
         self.assertEqual(self.turns, [])
 
     def test_transport_failure_preserves_diagnostics_and_stops_remaining_calls(self):
-        def fail(name, prompt, artifacts, timeout, *, before_dispatch):
+        def fail(name, prompt, artifacts, *, before_dispatch):
             before_dispatch()
             artifacts.mkdir()
             (artifacts / 'stdout').write_bytes(b'')
@@ -621,22 +620,37 @@ class CouncilWorkflow(unittest.TestCase):
         self.cmd('reply', str(run), 'claude', '--file', str(reply))
         self.assertEqual((run / 'claude-round-1.md').read_text(), 'Fresh answer.')
 
-    def test_manual_deadline_starts_on_packet_and_stale_file_is_rejected(self):
+    def test_manual_reply_rejects_file_written_before_packet(self):
         run = self.start('--manual', 'claude')
-        self.cmd('packet', str(run), 'claude')
         Path('old.txt').write_text('An earlier reply.')
         os.utime('old.txt', ns=(1, 1))
+        self.cmd('packet', str(run), 'claude')
         self.cmd('reply', str(run), 'claude', '--file', 'old.txt', ok=False)
         self.assertEqual(self.state(run)['status'], 'blocked')
+        self.assertIn('predates the issued packet', (run / 'decision.md').read_text())
         self.assertFalse((run / 'claude-round-1.md').exists())
-        out, _ = self.cmd('start', '--brief', 'brief.md', '--manual', 'claude')
-        run = Path(out.split('  ')[0])
-        with patch.object(council.time, 'time_ns', return_value=10**20):
-            self.cmd('status', str(run))  # no deadline until packet issue
-        self.cmd('packet', str(run), 'claude')
-        with patch.object(council.time, 'time_ns', return_value=10**20):
-            self.cmd('status', str(run), ok=False)
-        self.assertIn('timed out', (run / 'decision.md').read_text())
+
+    def test_issued_manual_packet_remains_open_after_former_deadline(self):
+        run = self.start('--manual', 'claude')
+        issued_ns = council.time.time_ns() - 3600 * 10**9
+        with patch.object(council.time, 'time_ns', return_value=issued_ns):
+            _, instructions = self.cmd('packet', str(run), 'claude')
+        self.assertIn('Submit its unedited reply.', instructions)
+        self.assertNotIn('180 seconds', instructions)
+        state = self.state(run)
+        self.assertEqual(state['calls']['1-claude']['issued_ns'], issued_ns)
+
+        status, _ = self.cmd('status', str(run))
+        self.assertIn(f'reply {run.name} claude --file FILE', status)
+        _, error = self.cmd('reply', str(run), 'claude', '--file', 'missing.md', ok=False)
+        self.assertIn('Correct --file and retry.', error)
+        self.assertEqual(self.state(run), state)
+
+        Path('late-reply.md').write_text('A fresh response after an hour.')
+        self.cmd('reply', str(run), 'claude', '--file', 'late-reply.md')
+        self.assertEqual(self.state(run)['status'], 'ready_for_review')
+        self.assertEqual(self.state(run)['used'], state['used'])
+        self.assertEqual((run / 'claude-round-1.md').read_text(), 'A fresh response after an hour.')
 
     def test_missing_installation_blocks_manual_and_does_not_substitute(self):
         with patch.object(council, 'probe', return_value=dict(available=False, version=None, automatic=False, reason='missing')):

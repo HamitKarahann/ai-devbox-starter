@@ -121,6 +121,28 @@ class ParticipantCalls(unittest.TestCase):
         self.assertNotIn("diagnostics", (directory / "stdout").read_text())
         self.assertFalse((Path.cwd() / "call-local-file").exists())
 
+    def test_default_turn_captures_reply_after_former_deadline(self):
+        elapsed = 0
+
+        class DelayedOutput(transport.selectors.DefaultSelector):
+            def select(self, timeout=None):
+                nonlocal elapsed
+                if not elapsed:
+                    elapsed = 3600
+                    return []
+                return super().select(timeout)
+
+        clock = Mock(monotonic=lambda: elapsed)
+        records = self.root / "delayed reply"
+        reserve = Mock()
+        with self.adapter("--answer"), patch.object(transport, "time", clock), \
+                patch.object(transport.selectors, "DefaultSelector", DelayedOutput):
+            reply = transport.run_participant("sample", "delayed answer", records, before_dispatch=reserve)
+        self.assertEqual(elapsed, 3600)
+        reserve.assert_called_once_with()
+        self.assertEqual(reply, "delayed answer")
+        self.assertIn("participant diagnostics", (records / "stderr").read_text())
+
     def test_bad_profile_encoding_keeps_version_and_skips_automatic_check_for_manual(self):
         profile = self.root / "agent.md"
         profile.write_bytes(b'\xff')
@@ -270,6 +292,12 @@ class ParticipantCalls(unittest.TestCase):
             work = Path(sys.argv[2])
             signum = int(sys.argv[3])
             original = subprocess.Popen
+
+            class CaptureSelector(transport.selectors.DefaultSelector):
+                def select(self, timeout=None):
+                    (work / "capturing").touch()
+                    return super().select(timeout)
+
             def launch(*args, **kwargs):
                 child = original(*args, **kwargs)
                 if signum == signal.SIGHUP:
@@ -278,10 +306,12 @@ class ParticipantCalls(unittest.TestCase):
                         time.sleep(.01)
                     os.kill(os.getpid(), signum)
                 return child
-            with patch.object(subprocess, "Popen", launch), (work / "stdout").open("wb") as stdout, \\
+            with patch.object(subprocess, "Popen", launch), \\
+                    patch.object(transport.selectors, "DefaultSelector", CaptureSelector), \\
+                    (work / "stdout").open("wb") as stdout, \\
                     (work / "stderr").open("wb") as stderr:
                 transport.execute([sys.executable, str(work / "worker.py")], work, os.environ, b"",
-                                  stdout, stderr, 60)
+                                  stdout, stderr, None)
         """)
         for number in (signal.SIGTERM, signal.SIGHUP):
             with self.subTest(signal=number):
@@ -292,16 +322,22 @@ class ParticipantCalls(unittest.TestCase):
                     from pathlib import Path
                     child = subprocess.Popen(["sleep", "60"])
                     Path("pids").write_text(f"{os.getpid()} {child.pid}")
+                    # The detached fixture keeps the capture pipes open after cancellation.
+                    detached = subprocess.Popen(["sleep", "60"], start_new_session=True)
+                    Path("detached-pid").write_text(str(detached.pid))
                     Path("ready").touch()
                     time.sleep(60)
                 """))
                 with subprocess.Popen([sys.executable, "-c", harness, str(Path(transport.__file__).parent),
                                        str(work), str(int(number))]) as parent:
                     try:
+                        milestones = [work / "ready"]
+                        if number == signal.SIGTERM:
+                            milestones.append(work / "capturing")
                         deadline = time.monotonic() + 5
-                        while not (work / "ready").exists() and time.monotonic() < deadline:
+                        while not all(path.exists() for path in milestones) and time.monotonic() < deadline:
                             time.sleep(.01)
-                        self.assertTrue((work / "ready").exists())
+                        self.assertTrue(all(path.exists() for path in milestones))
                         if number == signal.SIGTERM:
                             parent.send_signal(number)
                         self.assertEqual(parent.wait(timeout=3), 128 + int(number))
@@ -309,6 +345,8 @@ class ParticipantCalls(unittest.TestCase):
                     finally:
                         if (work / "pids").exists():
                             transport.kill_group(int((work / "pids").read_text().split()[0]))
+                        if (work / "detached-pid").exists():
+                            transport.kill_group(int((work / "detached-pid").read_text()))
                         if parent.poll() is None:
                             parent.kill()
 

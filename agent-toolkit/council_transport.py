@@ -340,7 +340,7 @@ def drain_queued_output(pipes, retained):
 
 
 def capture_output(child, data, stdout, stderr, timeout, active):
-    deadline = time.monotonic() + timeout
+    deadline = None if timeout is None else time.monotonic() + timeout
     pending = memoryview(data)
     with selectors.DefaultSelector() as pipes:
         if pending:
@@ -353,10 +353,15 @@ def capture_output(child, data, stdout, stderr, timeout, active):
                 pipes.register(pipe, selectors.EVENT_READ, (name, target))
         while pipes.get_map():
             active.check()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise subprocess.TimeoutExpired(child.args, timeout)
-            for key, _ in pipes.select(remaining):
+            # Check for cancellation even if a process outside the group
+            # still holds an inherited pipe open after the group is killed.
+            poll_interval = 1
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(child.args, timeout)
+                poll_interval = min(poll_interval, remaining)
+            for key, _ in pipes.select(poll_interval):
                 if key.fileobj is child.stdin:
                     try:
                         # A writable pipe accepts PIPE_BUF bytes without blocking.
@@ -381,7 +386,8 @@ def capture_output(child, data, stdout, stderr, timeout, active):
                     continue
                 pipes.unregister(key.fileobj)
                 key.fileobj.close()
-    return child.wait(timeout=max(0, deadline - time.monotonic()))
+    wait_timeout = None if deadline is None else max(0, deadline - time.monotonic())
+    return child.wait(timeout=wait_timeout)
 
 
 def execute(argv, work, env, data, stdout, stderr, timeout):
@@ -462,8 +468,8 @@ def probe(name, *, manual=False):
         return info | {"reason": str(exc)}
 
 
-def run_participant(name, prompt, artifacts, timeout=180, *, before_dispatch=None):
-    """Capture each new invocation's output and diagnostics before decoding its reply."""
+def run_participant(name, prompt, artifacts, timeout=None, *, before_dispatch=None):
+    """Capture the reply and diagnostics for a turn, with an optional caller-supplied deadline."""
     adapter = adapter_for(name)
     artifacts = Path(artifacts)
     artifacts.mkdir(mode=0o700)
@@ -474,7 +480,7 @@ def run_participant(name, prompt, artifacts, timeout=180, *, before_dispatch=Non
     binary = shutil.which(adapter.binary, path=coordinator_search_path(os.environ))
     if not binary:
         raise ParticipantError(f"{adapter.binary} is missing from PATH")
-    deadline = time.monotonic() + timeout
+    deadline = None if timeout is None else time.monotonic() + timeout
     try:
         with scratch_directory("council-turn-") as temp:
             work = Path(temp)
@@ -485,9 +491,11 @@ def run_participant(name, prompt, artifacts, timeout=180, *, before_dispatch=Non
             data = invocation.stdin.encode() if invocation.stdin is not None else b""
             with invocation.during_call():
                 with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise subprocess.TimeoutExpired(adapter.binary, timeout)
+                    remaining = None
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise subprocess.TimeoutExpired(adapter.binary, timeout)
                     if before_dispatch is not None:
                         before_dispatch()
                     code = execute([*adapter.driver, binary, *invocation.argv[1:]], work, env,
@@ -501,6 +509,8 @@ def run_participant(name, prompt, artifacts, timeout=180, *, before_dispatch=Non
                 raise ParticipantError(f"{name} returned an empty response")
             return reply.strip()
     except subprocess.TimeoutExpired:
+        if timeout is None:
+            raise ParticipantError(f"A transport subprocess for {name} timed out. Inspect {artifacts}.") from None
         raise ParticipantError(f"{name} timed out after {timeout}s; inspect {artifacts}") from None
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ParticipantError(f"{name}: {exc} (call records: {artifacts})") from exc

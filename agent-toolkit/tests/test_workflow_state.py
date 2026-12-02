@@ -255,7 +255,7 @@ with ledger(Path(sys.argv[2]), write=True) as state:
         candidate = self.root / 'candidate.md'
         candidate.write_text('Migrate a small batch first.')
 
-        def participant(name, packet, artifacts, timeout, *, before_dispatch):
+        def participant(name, packet, artifacts, *, before_dispatch):
             before_dispatch()
             artifacts.mkdir()
             if artifacts.name.startswith('3-'):

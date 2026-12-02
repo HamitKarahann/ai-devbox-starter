@@ -6,7 +6,7 @@ up: init
 	docker compose up --wait --build
 
 init:
-	@./scripts/init-devbox.sh >/dev/null
+	@./scripts/init-devbox.sh --migrate-only
 
 down: init
 	docker compose down
