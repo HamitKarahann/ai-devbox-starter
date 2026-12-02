@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -24,9 +25,14 @@ class CouncilPrimary(unittest.TestCase):
         self.packet = "Council packet\nEvidence: --force `false` && echo 'hello'"
         self.policy = self.work / "system"
         self.config = self.work / "claude-home"
+        # A Linux container can inherit a WSL kernel release from its host.
+        self.kernel = SimpleNamespace(release="6.8.0-generic")
+        self.enterContext(patch.object(sys, "platform", "linux"))
+        self.enterContext(patch.object(os, "uname", return_value=self.kernel))
+        self.enterContext(chdir(self.work))
         self.enterContext(patch.object(clients, "_CLAUDE_POLICY_DIR", self.policy))
-        self.enterContext(patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.config),
-                                                 "CLAUDE_CODE_MANAGED_SETTINGS_PATH": ""}))
+        self.enterContext(patch.dict(os.environ, {"HOME": str(self.work), "PATH": os.defpath,
+                                                 "CLAUDE_CONFIG_DIR": str(self.config)}, clear=True))
 
     def test_codex_disables_each_discovered_server_and_verifies_the_effective_list(self):
         source = self.work / "personal"
@@ -269,6 +275,34 @@ class CouncilPrimary(unittest.TestCase):
                     clients.ADAPTERS["claude"].prepare(self.packet, self.work)
                 execute.assert_not_called()
                 path.unlink()
+
+    def test_wsl_requires_manual_relay_before_inventory_or_dispatch(self):
+        self.kernel.release = "5.15.167.4-microsoft-standard-WSL2"
+        env = {"PATH": str(self.work), "COPILOT_OFFLINE": "true",
+               "COPILOT_PROVIDER_BASE_URL": "http://127.0.0.1:1/v1"}
+        with patch.dict(os.environ, env), patch.object(clients, "_COPILOT_POLICY_DIR", self.policy):
+            for name in ("claude", "copilot"):
+                with self.subTest(participant=name):
+                    adapter = clients.ADAPTERS[name]
+                    binary = self.work / adapter.binary
+                    log = self.work / f"{name}.calls"
+                    flags = " ".join(adapter.required_flags)
+                    binary.write_text(
+                        "#!/usr/bin/python3\nimport sys\n"
+                        f"with open({str(log)!r}, 'a') as calls: print(sys.argv[1], file=calls)\n"
+                        "if sys.argv[1] == '--version': print('1.2.3')\n"
+                        f"elif sys.argv[1] == '--help': print({flags!r})\n"
+                        "else: sys.exit(1)\n"
+                    )
+                    binary.chmod(0o755)
+                    reason = f"managed policy.*--manual {name}"
+                    probe = council_transport.probe(name)
+                    self.assertTrue(probe["available"], probe)
+                    self.assertFalse(probe["automatic"], probe)
+                    self.assertRegex(probe["reason"], reason)
+                    with self.assertRaisesRegex(ParticipantError, reason):
+                        council_transport.run_participant(name, self.packet, self.work / f"{name}-artifacts")
+                    self.assertEqual(log.read_text().splitlines(), ["--version", "--help"])
 
     def test_claude_preserves_relative_profile_and_vertex_adc_for_every_native_command(self):
         self.enterContext(chdir(self.work))

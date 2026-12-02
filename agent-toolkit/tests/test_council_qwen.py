@@ -175,7 +175,10 @@ class QwenCapabilities(unittest.TestCase):
                     self.assertEqual(Path(turn.env[key]).read_text(), name)
 
     def test_only_managed_settings_that_need_a_migration_block_dispatch(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        project = root / "project"
+        project.mkdir()
+        self.enterContext(chdir(project))
         profile = root / "active"
         profile.mkdir()
         unused = root / ".qwen"

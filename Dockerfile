@@ -312,16 +312,18 @@ RESTORED
 # A separate process must find the cache seeded at Corepack's LOCALAPPDATA path.
 setpriv --reuid=65532 --regid=65532 --clear-groups \
     env HOME=/tmp/devbox-user LOCALAPPDATA='/tmp/devbox-user/Local App Data' COREPACK_ENABLE_NETWORK=0 bash -ec '
-    mv "$HOME/.cache" "$LOCALAPPDATA"
+    home_cache="$HOME/.cache/node/corepack"
     cache="$LOCALAPPDATA/node/corepack"
+    mkdir -p "$LOCALAPPDATA/node"
+    mv -T -- "$home_cache" "$cache"
     printf "{" > "$cache/lastKnownGood.json"
     devbox-entrypoint true
     test -d /run/devbox/ready
     test "$(cat "$cache"/lastKnownGood.json.corrupt-*)" = "{"
     pnpm --version
     yarn --version
-    test ! -e "$HOME/.cache/node/corepack"
-    mv "$LOCALAPPDATA" "$HOME/.cache"
+    test ! -e "$home_cache"
+    mv -T -- "$cache" "$home_cache"
     rmdir /run/devbox/ready
 '
 

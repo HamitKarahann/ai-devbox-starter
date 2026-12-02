@@ -21,13 +21,16 @@ class Installation(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="toolkit with spaces ")
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
+        self.caller_home = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="toolkit caller ")))
         self.codex = self.home / ".codex"
         self.claude = self.home / ".claude"
         self.codex.mkdir()
         self.claude.mkdir()
 
     def run_tool(self, *args, ok=True, explicit_home=True, overrides=None, credentials=None):
-        env = dict(os.environ, HOME=str(self.home), CODEX_HOME="", CLAUDE_CONFIG_DIR="")
+        # Keep interpreter startup writes outside the installer target when possible.
+        caller = self.caller_home if explicit_home else self.home
+        env = dict(os.environ, HOME=str(caller), CODEX_HOME="", CLAUDE_CONFIG_DIR="")
         env.update(overrides or {})
         argv = [str(INSTALL), *args]
         if explicit_home:
@@ -142,13 +145,11 @@ class Installation(unittest.TestCase):
         common = 'description = "Personal"\ndeveloper_instructions = "Keep these instructions."\n'
         source.write_text('name = "  devbox-coder  "\n' + common)
         args = ("--codex-dir", str(config))
-        caller = self.home / "caller"
-        caller.mkdir()
         for ref in ("../personal roles/outside file.toml", str(source), "~/personal roles/outside file.toml"):
             with self.subTest(ref=ref):
                 toml.write_text(tomlkit.dumps({"agents": {"helper": {"config_file": ref}}}))
                 before = self.tree()
-                failure = self.run_tool("install", *args, overrides={"HOME": str(caller)}, ok=False)
+                failure = self.run_tool("install", *args, ok=False)
                 self.assertIn("devbox-coder", failure)
                 self.assertIn(source.name, failure)
                 self.assertEqual(before, self.tree())
@@ -275,6 +276,7 @@ class Installation(unittest.TestCase):
             self.assertEqual(path.read_text(), "---\nname: devbox-context-budget\n---\nPersonal command.\n")
 
     def test_codex_discovery_skips_inaccessible_skills(self):
+        self.caller_home = self.home
         credentials = {}
         if os.geteuid() == 0:
             credentials = dict(user=65534, group=65534, extra_groups=[])

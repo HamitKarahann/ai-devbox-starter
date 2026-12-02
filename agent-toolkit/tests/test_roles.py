@@ -23,10 +23,12 @@ class RoleInventory(unittest.TestCase):
         return header.split(), {name: cells for name, *cells in map(str.split, rows)}
 
     def test_empty_home_is_read_only_and_needs_no_transaction_lock(self):
+        caller_home = self.enterContext(tempfile.TemporaryDirectory(prefix="role inventory caller "))
+        self.env["HOME"] = caller_home
         fd = os.open(self.home, os.O_DIRECTORY)
         self.addCleanup(os.close, fd)
         fcntl.flock(fd, fcntl.LOCK_EX)
-        headers, roles = self.inventory()
+        headers, roles = self.inventory("--home", str(self.home))
         self.assertEqual(headers[0], "Role")
         self.assertEqual(set(headers[1:]), CLIENTS)
         expected = {"devbox-" + name for name in ("researcher", "architect", "coder", "reviewer", "refactorer")}

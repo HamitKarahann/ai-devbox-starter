@@ -259,6 +259,8 @@ class FamilyInstallation(unittest.TestCase):
         self.assertFalse(Path(self.env["XDG_CONFIG_HOME"]).exists())
 
     def test_personal_fallback_conflicts_before_install_and_retry_preserves_it(self):
+        self.env["HOME"] = self.enterContext(tempfile.TemporaryDirectory(prefix="family installer caller "))
+        home_args = ("--home", str(self.home))
         claude = self.home / ".claude/CLAUDE.md"
         claude.parent.mkdir()
         claude.write_text("Keep my Claude guidance.\n")
@@ -268,7 +270,7 @@ class FamilyInstallation(unittest.TestCase):
                 target = config / "AGENTS.md"
                 before = {path: path.read_bytes() if path.is_file() else None for path in self.home.rglob("*")}
                 for args in (("--dry-run",), ()):
-                    failure = self.tool("install", cli, *args, ok=False)
+                    failure = self.tool("install", cli, *home_args, *args, ok=False)
                     self.assertIn(str(claude), failure)
                     self.assertIn(str(target), failure)
                     after = {path: path.read_bytes() if path.is_file() else None for path in self.home.rglob("*")}
@@ -277,10 +279,10 @@ class FamilyInstallation(unittest.TestCase):
                 config.mkdir(parents=True)
                 personal = claude.read_bytes()
                 target.write_bytes(personal)
-                self.tool("install", cli)
+                self.tool("install", cli, *home_args)
                 self.assertTrue(target.read_bytes().startswith(personal))
                 self.assertEqual(claude.read_bytes(), personal)
-                self.tool("uninstall", cli)
+                self.tool("uninstall", cli, *home_args)
                 self.assertEqual(target.read_bytes(), personal)
                 self.assertEqual(claude.read_bytes(), personal)
 

@@ -1,3 +1,4 @@
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
@@ -229,7 +230,13 @@ class CouncilClients(unittest.TestCase):
                     clients.ADAPTERS[binary].prepare("packet", self.work)
 
     def test_qwen_tool_budget_and_gemini_managed_policy(self):
-        inv = clients.qwen("evidence", self.work)
+        home = self.root.resolve()
+        project = home / "project"
+        project.mkdir()
+        with chdir(project), patch.dict(os.environ, {
+            "HOME": str(home), "QWEN_CODE_SYSTEM_SETTINGS_PATH": str(home / "system.json"),
+        }, clear=True):
+            inv = clients.qwen("evidence", self.work)
         self.assertEqual(inv.argv[inv.argv.index("--max-tool-calls") + 1], "0")
         self.assertIn("--safe-mode", inv.argv)
         with patch.dict(os.environ, GEMINI_CLI_SYSTEM_SETTINGS_PATH="/managed/settings.json"):
