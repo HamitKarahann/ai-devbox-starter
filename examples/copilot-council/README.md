@@ -17,7 +17,7 @@ katılamıyorsa sebebini bildirip dur. Görüşme için üç turda en fazla alt�
 Son turda aynı yaklaşım ve test planına oy versinler. Her birinin gerekçesini
 kendi sözleriyle kısaca alıntıla, oyunu ve karar dosyasının yolunu göster.
 
-Yalnızca sonuç agreed ise seçtikleri yaklaşımla projeyi oluştur, derle ve çalıştır.
+Yalnızca sonuç agreed ise uygulama aşamasına geç. Seçilen yaklaşımla çalışan projeyi teslim et.
 Devbox’ta 0.0.0.0 üzerinde Compose’un yayımladığı boş bir portu kullan (örneğin 3001).
 Gerçek bir GET isteğiyle HTTP 200’ü ve JSON’u doğrula, tarayıcı adresini ver.
 Görüşme yarıda kalırsa engeli, anlaşamazlarsa kalan itirazı bildirip dur.
@@ -25,12 +25,14 @@ Görüşme yarıda kalırsa engeli, anlaşamazlarsa kalan itirazı bildirip dur.
 
 Copilot 3001’i kullanırsa bilgisayarındaki tarayıcıda `http://localhost:3001/weatherforecast` adresini aç. Başka bir port kullanırsa son mesajındaki adresi aç.
 
+Güncel global roller kuruluysa bu mesajda ajan adlarını tekrarlaman gerekmez. Codex ve Claude tasarıma oy verir. Ardından Copilot kendi `devbox-coder` ajanına uygulamayı verir ve ayrı bir `devbox-reviewer` ile son değişikliği inceletir. Son raporda iki ajanın ne yaptığını ve gerçek HTTP kontrolünün sonucunu görebilirsin. Roller çağrılamıyorsa koordinatör hangi adımın engellendiğini bildirir.
+
 Copilot’u ilk kez açmak için bilgisayarındaki terminalden `docker exec -it ai-devbox bash` ile devbox’a gir, ardından `copilot` yaz. [Devbox kurulumu](../../README.md#quick-start)
 
 <details>
 <summary>Devbox rollerini nasıl görürüm?</summary>
 
-**Container’daki Bash terminalinde** `devbox-toolkit roles` çalıştır. Her rol için Codex, Claude ve Copilot sütunlarını görürsün. `present` o kullanıcının rol dosyasının bulunduğunu, `missing` eksik olduğunu gösterir. Rol dosyalarını kurmak için container içinde `devbox-toolkit install --cli all` çalıştırabilirsin.
+**Container’daki Bash terminalinde** `devbox-toolkit roles` çalıştır. Her rol için dokuz CLI’ın sütununu görürsün. `present` o kullanıcının rol dosyasının bulunduğunu, `missing` eksik olduğunu gösterir. Bir kez `devbox-toolkit install --cli all` çalıştırıp yeni bir sohbet aç.
 
 **Zaten bir sohbetteysen** boş giriş satırına önce `!` yaz, ardından `devbox-toolkit roles` yazıp Enter’a bas. Üç CLI’da da aynı tablo açılır. Tek bir aracın rollerini görmek için aşağıdaki komutları kullan.
 

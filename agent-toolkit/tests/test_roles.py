@@ -7,6 +7,7 @@ import unittest
 
 
 INSTALL = Path(__file__).resolve().parents[1] / "install.py"
+CLIENTS = {"codex", "claude", "copilot", "cursor", "kimi", "gemini", "qwen", "opencode", "kilo"}
 
 
 class RoleInventory(unittest.TestCase):
@@ -26,10 +27,11 @@ class RoleInventory(unittest.TestCase):
         self.addCleanup(os.close, fd)
         fcntl.flock(fd, fcntl.LOCK_EX)
         headers, roles = self.inventory()
-        self.assertEqual(headers, ["Role", "codex", "claude", "copilot"])
+        self.assertEqual(headers[0], "Role")
+        self.assertEqual(set(headers[1:]), CLIENTS)
         expected = {"devbox-" + name for name in ("researcher", "architect", "coder", "reviewer", "refactorer")}
         self.assertEqual(set(roles), expected)
-        self.assertEqual(list(roles.values()), [["missing"] * 3] * 5)
+        self.assertEqual(list(roles.values()), [["missing"] * len(CLIENTS)] * 5)
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_reports_partial_profiles_in_the_active_cli_directories(self):
@@ -44,11 +46,11 @@ class RoleInventory(unittest.TestCase):
         state = self.home / ".local/share/devbox-agent-toolkit"
         state.mkdir(parents=True)
         (state / "pending").write_text("interrupted installer")
-        _, rows = self.inventory("--cli", "all")
-        self.assertEqual(rows["devbox-architect"], ["present", "missing", "missing"])
-        self.assertEqual(rows["devbox-coder"], ["missing", "present", "missing"])
-        self.assertEqual(rows["devbox-reviewer"], ["missing", "missing", "present"])
-        self.assertEqual(rows["devbox-researcher"], ["missing"] * 3)
+        headers, rows = self.inventory("--cli", "all")
+        for role, cli in (("architect", "codex"), ("coder", "claude"), ("reviewer", "copilot")):
+            self.assertEqual(rows["devbox-" + role],
+                             ["present" if c == cli else "missing" for c in headers[1:]])
+        self.assertEqual(rows["devbox-researcher"], ["missing"] * len(CLIENTS))
         headers, both = self.inventory("--cli", "both", "--home", str(self.home))
         self.assertEqual(headers, ["Role", "codex", "claude"])
         self.assertEqual(both["devbox-coder"], ["missing", "missing"])

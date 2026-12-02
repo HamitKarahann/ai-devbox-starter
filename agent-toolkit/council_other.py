@@ -21,6 +21,7 @@ from council_transport import (
     Adapter, Invocation, ParticipantError, check_vertex_adc, coordinator_search_path, cwd_dependent_aws_profiles, execute, git_worktree_roots,
     check_vertex_account, google_credentials_env, jsonl_events, native_settings, selected_vertex_adc,
 )
+from qwen_home import qwen_config_dir
 from storage import Conflict, access_acl, atomic, set_metadata, sync_directory
 
 
@@ -391,31 +392,10 @@ def gemini_text(stdout, work):
 
 
 def qwen_profile():
-    configured = os.environ.get("QWEN_HOME")
-    if configured is None:
-        # The packaged Node launcher bootstraps QWEN_HOME from the first home
-        # dotenv file that sets it. Use its parser for quoting and duplicates.
-        for path in (Path.home() / ".qwen/.env", Path.home() / ".env"):
-            if not path.is_file():
-                continue
-            contents = path.read_bytes()
-            if b"QWEN_HOME" not in contents:
-                continue
-            script = r"""const source = require('node:fs').readFileSync(0, 'utf8').replace(/^\uFEFF/, '')
-                .replace(/^(\s*(?:export\s+)?QWEN_HOME):[^\S\r\n]+/gm, '$1=');
-                process.stdout.write(require('node:util').parseEnv(source).QWEN_HOME || '');"""
-            parsed = subprocess.run([shutil.which("node") or "node", "-e", script], input=contents,
-                                    capture_output=True, env={"PATH": os.defpath}, timeout=5)
-            if parsed.returncode:
-                raise ParticipantError("Cannot resolve the Qwen home .env. Use --manual qwen.")
-            configured = parsed.stdout.decode()
-            if configured:
-                break
-    if not configured:
-        return Path.home() / ".qwen", False
-    if configured == "~" or configured.startswith(("~/", "~\\")):
-        return Path.home().joinpath(*re.split(r"[/\\]+", configured[2:])), True
-    return Path(configured).absolute(), True
+    try:
+        return qwen_config_dir(Path.home(), os.environ.get("QWEN_HOME"))
+    except subprocess.CalledProcessError as exc:
+        raise ParticipantError("Cannot resolve the Qwen home .env. Use --manual qwen.") from exc
 
 
 def check_qwen_credentials(files, settings_env, auth, model, providers, protocols):

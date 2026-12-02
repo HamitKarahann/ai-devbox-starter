@@ -4,19 +4,21 @@ An unrestricted Docker development workspace with current AI agent CLIs and
 full-stack toolchains. It supports both `amd64` and `arm64`.
 
 Run `devbox-toolkit roles` in the container to see the five global role profiles
-for Codex, Claude Code and GitHub Copilot CLI. Inside any of their chats, type
-`!devbox-toolkit roles`. In Copilot, `/agent` also lets you select a role.
+for all nine CLIs below. To view one client, use `devbox-toolkit roles --cli kimi`,
+for example. Codex, Claude Code and GitHub Copilot CLI also accept
+`!devbox-toolkit roles` in chat. In Copilot, `/agent` lets you select a role.
 [.NET hava tahmini API’sinin tasarımını Codex ve Claude’a sor](examples/copilot-council/README.md) · [Görev dağıtma ve doğrulama örneği](examples/workflow/README.md)
 
 ## Included tools
 
 The [global agent toolkit](agent-toolkit/README.md) installs five shared roles
-and the context-budget and agent-council skills for Codex, Claude Code and GitHub Copilot CLI.
+and personal coordinator instructions for the nine agent CLIs. An implementation
+request directs the main session to delegate to its coder and use a separate
+reviewer, even for a single file. A decision-only request ends with the council result.
 The image includes the RTK OSS command filter and `devbox-council` for joint
 decisions among the nine agent CLIs. After startup, run
 `docker compose exec ai-devbox devbox-toolkit install --cli all` to configure
-the current container user's persistent home. To add Copilot to an existing
-Codex and Claude setup, use `--cli copilot`.
+the current container user's persistent home, then open a fresh CLI session.
 
 Run `devbox-council list` in the project where you want to hold the discussion
 to see which participants can answer automatically with their current

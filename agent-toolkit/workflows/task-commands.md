@@ -13,7 +13,7 @@ devbox-workflow guide
 
 Keep the checkout at that path for updates. To remove this user launcher, use `test -L "$launcher" && test "$launcher" -ef "$source_cli" && rm -- "$launcher"` with the same paths. The toolkit installer updates and removes the personal workflow guides through its existing manifest. Project task records stay with their checkout.
 
-Run coordinator commands from the primary Git checkout or a directory inside it. The active Codex, Claude or Copilot session assigns its native workers and records their handoffs. `assign` records ownership. `handoff` prints a packet the coordinator can give the selected worker or independent reviewer. These commands make no provider calls. Records in `.devbox-workflow/` persist in the project directory across container restarts. Its local ignore file keeps the ledger out of ordinary Git commits. Use `status TASK --json` to export a task's evidence.
+Run coordinator commands from the primary Git checkout or a directory inside it. The main CLI session starts its native workers and records their handoffs. `assign` records ownership. `handoff` prints a packet. To dispatch, send that packet through the CLI's native subagent tool and wait for the worker's result. Records in `.devbox-workflow/` persist in the project directory across container restarts. Its local ignore file keeps the ledger out of ordinary Git commits. Use `status TASK --json` to export a task's evidence.
 
 ## Plan and assign
 

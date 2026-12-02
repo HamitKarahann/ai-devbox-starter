@@ -2,6 +2,10 @@
 
 The main session coordinates. Read repository instructions first. Keep project decisions and evidence in the repository's existing feature tracker or `tasks/<feature>/`. The adjacent `../templates/feature/` directory contains starting points. Create only records the feature needs. The coordinator alone updates shared records. Workers return handoffs.
 
+An implementation request activates this workflow in the main session, including for one small task. Use the active CLI's native delegation tool to start a `devbox-coder`, wait for its handoff, then start a separate `devbox-reviewer` on the integrated result. A worker receiving a role assignment executes its packet directly. If the role or delegation tool is unavailable, identify the missing capability before proceeding. Follow the user's explicit choice if they request another approach.
+
+If the user asks for a council decision only, finish with its report. If they also authorize implementation after agreement, carry the agreed candidate and its acceptance checks into the coder's packet. A normal implementation request can go directly to a coder. Include the actual worker and reviewer handoffs in the delivery, with session IDs when available.
+
 For a coordinated implementation in a Git project, use `devbox-workflow` in the primary checkout. Run `devbox-workflow status` before creating tasks. The record under `.devbox-workflow/` is shared by this project's tasks. The installed [task command guide](task-commands.md) includes the full lifecycle. Keep project briefs, design and test evidence in their existing locations and reference them from the task.
 
 1. Agree on the objective, acceptance IDs, constraints and non-goals. Record the starting revision and local changes. Run relevant baseline checks and record exit statuses and existing failures.
