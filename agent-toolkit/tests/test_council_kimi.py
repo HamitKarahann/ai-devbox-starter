@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,9 @@ class KimiCouncilTests(unittest.TestCase):
         self.kimi.mkdir()
         self.turn = self.home / 'turn'
         self.turn.mkdir()
+        project = self.home / 'project'
+        project.mkdir()
+        self.enterContext(contextlib.chdir(project))
         env = {'HOME': str(self.home), 'PATH': os.environ['PATH'], 'KIMI_CODE_NO_AUTO_UPDATE': '1',
                'KIMI_DISABLE_TELEMETRY': '1', 'NO_PROXY': 'localhost,127.0.0.1', 'HTTP_PROXY': 'http://127.0.0.1:1',
                'HTTPS_PROXY': 'http://127.0.0.1:1'}
