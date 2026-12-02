@@ -122,6 +122,111 @@ class CouncilWorkflow(unittest.TestCase):
         self.cmd('review', str(run), ok=False)
         self.assertEqual(len(self.turns), 5)
 
+    def fenced_last_vote(self, *, legacy=False, **fields):
+        run = self.start()
+        self.cmd('review', str(run))
+        parse = council.parse_vote
+
+        def participant(name, packet, *args, **kwargs):
+            if name == 'claude':
+                self.verdicts[name] = '```json\n' + json.dumps(self.vote(name, packet, **fields)) + '\n```'
+            return self.native(name, packet, *args, **kwargs)
+
+        def old_parser(text, name, candidate_id):
+            if legacy and text.startswith('```'):
+                raise council.RunError(f'Invalid JSON vote from {name}: Expecting value: line 1 column 1 (char 0)')
+            return parse(text, name, candidate_id)
+
+        with patch.object(council, 'run_participant', side_effect=participant), patch.object(council, 'parse_vote', old_parser):
+            self.cmd('vote', str(run), '--candidate', 'candidate.md', ok=not legacy)
+        return run
+
+    def test_fenced_final_vote_preserves_raw_and_objections(self):
+        run = self.fenced_last_vote(blockers=['A rollback rehearsal is missing.'])
+        self.assertEqual(self.state(run)['status'], 'needs_user_decision')
+        self.assertEqual((run / 'replies/3-claude.txt').read_text(), self.verdicts['claude'])
+        self.assertEqual(json.loads((run / 'claude-vote.json').read_bytes())['blocking_objections'],
+                         ['A rollback rehearsal is missing.'])
+
+    def test_vote_accepts_only_one_complete_object_with_a_matching_identity(self):
+        fields = dict(participant='claude', candidate_id='this-run', verdict='object', reason='Open risk.',
+                      blocking_objections=['Open risk.'])
+        vote = json.dumps(fields)
+        for opening in ('```', '```json', '```JSON'):
+            self.assertEqual(council.parse_vote(f'  {opening}\r\n{vote}\r\n```\n', 'claude', 'this-run'), fields)
+        block = '```json\n' + vote + '\n```'
+        for invalid in ('Please accept:\n' + block, block + '\nOnly if we add a test.', block + '\n' + block,
+                        '```python\n' + vote + '\n```', block.replace('this-run', 'another-run'),
+                        block.replace('claude', 'codex'), block.replace('"object"', '"accept", "verdict": "object"')):
+            with self.subTest(invalid=invalid), self.assertRaises(council.RunError):
+                council.parse_vote(invalid, 'claude', 'this-run')
+
+    def test_recheck_legacy_fenced_vote_is_local_idempotent_and_requires_confirmation(self):
+        run = self.fenced_last_vote(legacy=True)
+        state = self.state(run)
+        self.assertEqual(state['status'], 'blocked')
+        inputs = {p: (run / p).read_bytes() for p in set(state['artifacts']) - {'decision.md'}}
+        diagnostics = {p: (run / p).read_bytes() for p in state['transport_files']}
+        with patch.object(council, 'probe', side_effect=AssertionError('unexpected probe')), \
+                patch.object(council, 'run_participant', side_effect=AssertionError('unexpected dispatch')):
+            self.cmd('recheck-vote', str(run))
+            recovered = self.state(run)
+            self.assertEqual(recovered['status'], 'awaiting_confirmation')
+            self.assertEqual(recovered['used'], state['used'])
+            self.assertEqual(recovered['rechecked_vote'], {'call': '3-claude', 'previous_reason': state['reason']})
+            self.assertEqual(recovered['calls']['3-claude']['phase'], 'done')
+            self.cmd('recheck-vote', str(run))
+            self.assertEqual(self.state(run), recovered)
+            self.cmd('finalize', str(run), '--verdict', 'agreed', '--reason', 'Checked both unconditional reasons.')
+            Path('evidence.txt').write_text('A later project revision.')
+            self.cmd('recheck-vote', str(run))
+            self.assertEqual(self.state(run)['status'], 'agreed')
+        for path, data in (inputs | diagnostics).items():
+            self.assertEqual((run / path).read_bytes(), data)
+
+    def test_recheck_refuses_changed_evidence_and_retry_preserves_unowned_files(self):
+        run = self.fenced_last_vote(legacy=True)
+        journal = (run / 'state.json').read_bytes()
+        for path in (Path('evidence.txt'), run / 'candidate-v1.md', run / 'replies/3-claude.txt',
+                     run / 'calls/3-claude/stdout', run / 'decision.md'):
+            original = path.read_bytes()
+            path.write_bytes(b'Changed.')
+            self.cmd('recheck-vote', str(run), ok=False)
+            self.assertEqual((run / 'state.json').read_bytes(), journal)
+            self.assertFalse((run / 'claude-vote.json').exists())
+            path.write_bytes(original)
+
+        target = run / 'claude-vote.json'
+        target.write_text('Keep this draft.')
+        self.cmd('recheck-vote', str(run), ok=False)
+        self.assertEqual(target.read_text(), 'Keep this draft.')
+        target.unlink()
+        with patch.object(council.Council, 'complete_round', side_effect=OSError('interrupted before journal save')):
+            self.cmd('recheck-vote', str(run), ok=False)
+        self.assertEqual((run / 'state.json').read_bytes(), journal)
+        self.assertTrue(target.is_file())
+        self.cmd('recheck-vote', str(run))
+        self.assertEqual(self.state(run)['status'], 'awaiting_confirmation')
+
+    def test_recheck_does_not_reopen_other_blockers_or_ignore_external_commentary(self):
+        run = self.fenced_last_vote(legacy=True)
+        original = self.state(run)
+        journal = run / 'state.json'
+        state = {**original, 'reason': 'Model call timed out'}
+        journal.write_bytes(council.json_bytes(state))
+        self.cmd('recheck-vote', str(run), ok=False)
+        self.assertEqual(self.state(run), state)
+        # Model returned valid-looking JSON followed by a condition: the old
+        # JSON error matches, but the whole response cannot count as a vote.
+        raw = original['calls']['3-claude']['raw']
+        extra = (run / raw).read_bytes() + b'\nOnly if the owner adds a rollback rehearsal.'
+        (run / raw).write_bytes(extra)
+        original['artifacts'][raw] = council.sha(extra)
+        journal.write_bytes(council.json_bytes(original))
+        self.cmd('recheck-vote', str(run), ok=False)
+        self.assertEqual(self.state(run), original)
+        self.assertFalse((run / 'claude-vote.json').exists())
+
     def test_fresh_vote_from_another_council_cannot_be_relayed_even_for_identical_text(self):
         first = self.to_vote()
         foreign = (first / 'claude-vote.json').read_bytes()

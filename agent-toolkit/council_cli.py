@@ -25,7 +25,7 @@ def main(argv):
         return 0
     if not argv or argv in (["-h"], ["--help"]):
         print(__doc__)
-        print("Usage: devbox-council {list,guide,start,review,vote,packet,reply,finalize,block,status} ...")
+        print("Usage: devbox-council {list,guide,start,review,vote,recheck-vote,packet,reply,finalize,block,status} ...")
         print("Use 'guide' for the decision workflow or '<command> --help' for arguments.")
         return 0
     if os.environ.get("DEVBOX_COUNCIL_PARTICIPANT") == "1":

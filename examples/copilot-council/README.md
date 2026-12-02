@@ -73,7 +73,7 @@ devbox-council start --participants codex,claude --brief brief.md --evidence olc
 Biri otomatik katılamıyorsa sebebini göster ve dur.
 İlk turda bağımsız önerilerini al. İkinci turda birbirlerinin önerilerini değerlendirmelerini iste.
 Sonra tek bir karar metni hazırla ve üçüncü turda o metni ikisine de oylat.
-İki oyu, gerekçelerini, kalan itirazları ve decisions/ ile başlayan sonuç klasörünün yolunu göster.
+Brief'e her katılımcının Türkçe yanıt vermesini yaz. Son mesajında Codex ve Claude için ayrı ayrı, kendi sözleriyle kısa önerilerini, çapraz değerlendirmede neyi değiştirdiklerini ve oy gerekçelerini alıntıla. Kalan itirazları ve kaynak yanıt dosyalarını göster.
 Bu çalışmanın kapsamı karar vermek. Uygulamayı değiştirme.
 ```
 
@@ -90,3 +90,5 @@ cat "$gorusme/decision.md"
 ```
 
 `agreed`, iki katılımcının aynı metni koşulsuz kabul ettiğini gösterir. `needs_user_decision` görürsen kararı vermeden önce kalan itirazları oku. `blocked` görürsen engelin açıklaması `decision.md` içindedir. Oylama tamamlandığında aynı klasörde `codex-vote.json` ve `claude-vote.json` dosyalarından iki oyu ayrı ayrı inceleyebilirsin.
+
+Eski bir görüşmede son oy kaydedilmişse ve tek hata geçerli JSON’un Markdown kod bloğu içinde gelmesiyse, proje klasöründe `devbox-council recheck-vote "$gorusme"` çalıştırabilirsin. Araç adayın, kanıtların ve saklanan oyun bütünlüğünü kontrol eder. Bu işlem yeni çağrı harcamaz. Sonuç `awaiting_confirmation` olursa koordinatör bütün oyların gerekçelerini okuyup kararı kesinleştirir.

@@ -111,6 +111,14 @@ def lock_run(path):
         os.close(fd)
 
 
+def vote_payload(text):
+    # Match the entire reply. Extracting a JSON-looking substring could turn
+    # a participant's objection outside the code block into an apparent vote.
+    fenced = re.fullmatch(r'```(?:json)?[ \t]*\r?\n(.*?)\r?\n```',
+                          text.strip(' \t\r\n'), re.IGNORECASE | re.DOTALL)
+    return fenced[1] if fenced else text
+
+
 def parse_vote(text, participant, candidate_id):
     def unique(pairs):
         result = {}
@@ -121,7 +129,7 @@ def parse_vote(text, participant, candidate_id):
         return result
 
     try:
-        vote = json.loads(text, object_pairs_hook=unique)
+        vote = json.loads(vote_payload(text), object_pairs_hook=unique)
     except ValueError as exc:
         raise RunError(f'Invalid JSON vote from {participant}: {exc}') from exc
     fields = {'participant', 'candidate_id', 'verdict', 'reason', 'blocking_objections'}
@@ -305,6 +313,12 @@ class Council:
                     'verdict ("accept" or "object"), reason (nonempty text), blocking_objections '
                     '(array of nonempty strings, empty if none). Copy the candidate_id exactly. '
                     'Accept only as written. Conditional acceptance is an objection. Give your own verdict.')
+        if self.state.get('participant_summaries') and number in (1, 2):
+            task += (' Begin with the exact heading "## My summary" and one short paragraph of one or two '
+                     'sentences in your own words for quotation in the final report. State your recommendation, '
+                     'strongest reason and any material reservation. In cross-review, say what changed or '
+                     'remains disputed. Use the language requested in the brief, or its language if unspecified. '
+                     'Put the rest of your response under "## Details".')
         return (f'You are {name}, a council participant distinct from the coordinator. Project decision '
                 f'{self.path.name}, round {number} of 3. Reply in 500 words or fewer. Use only the supplied '
                 'material. Do not invoke tools or agents, read external files, edit files or run commands. '
@@ -410,6 +424,36 @@ class Council:
         return [parse_vote(self.artifact(f'{name}-vote.json'), name, self.candidate_id())
                 for name in self.state['participants']]
 
+    def recheck_vote(self):
+        """Reprocess a fully captured last vote rejected by the old raw-JSON parser."""
+        s = self.state
+        if s.get('rechecked_vote') and s['status'] in {'awaiting_confirmation', 'needs_user_decision', 'agreed'}:
+            self.ready('status')  # Also finishes publishing an interrupted report.
+            return
+        incomplete = [(name, self.call(name)[1]) for name in s['participants']
+                      if s['round'] == 3 and self.call(name)[1]['phase'] != 'done']
+        if (s['status'] != 'blocked' or len(incomplete) != 1
+                or s['used'] != 3 * len(s['participants'])):
+            raise UsageError('Recheck requires a blocked final round with exactly one unprocessed, captured vote.')
+        name, call = incomplete[0]
+        key = f'3-{name}'
+        if (call['phase'] != 'issued' or call.get('raw') != f'replies/{key}.txt'
+                or not s['reason'].startswith(f'RunError: Invalid JSON vote from {name}: ')):
+            raise UsageError('Only a recorded JSON parsing failure on the last vote can be rechecked.')
+        self.report_target()
+        self.verify()  # A new verdict requires both the live evidence and all archived bytes.
+        text = self.artifact(call['raw'])
+        if vote_payload(text) == text:
+            raise UsageError('The archived vote is not a single Markdown JSON block.')
+        vote = parse_vote(text, name, self.candidate_id())
+        # If interrupted after publication and before finish() saves the
+        # journal, a retry may adopt only the identical normalized vote.
+        self.put(f'{name}-vote.json', json_bytes(vote), allow_matching=True)
+        s['rechecked_vote'] = {'call': key, 'previous_reason': s['reason']}
+        call['phase'] = 'done'
+        s['in_flight'] = None
+        self.complete_round()
+
     def complete_round(self):
         number = self.state['round']
         if not all(self.call(p)[1]['phase'] == 'done' for p in self.state['participants']):
@@ -495,6 +539,36 @@ class Council:
                 raise UsageError(f'Council blocked: {reason}. {exc}') from exc
             raise
 
+    def participant_summaries(self, available):
+        def quote(text):
+            return '\n'.join('> ' + line for line in text.split('\n'))
+
+        lines = ['## Participant summaries', '']
+        for name in self.state['participants']:
+            lines.extend([f'### {name}', ''])
+            for number, label in ((1, 'Independent proposal'), (2, 'Cross-review')):
+                source = f'{name}-round-{number}.md'
+                response = available(source, diagnostic=False)
+                if not response:
+                    lines.extend([f'{label} — No verified response.', ''])
+                    continue
+                kind, excerpt = response_excerpt(response)
+                lines.extend([f'{label} — {kind}. [Full response]({source})', '', quote(excerpt), ''])
+            source = f'{name}-vote.json'
+            vote = available(source, diagnostic=False)
+            if vote:
+                vote = json.loads(vote)
+                lines.extend([f'Vote — **{vote["verdict"]}**. [Recorded vote]({source})', '',
+                              quote(vote['reason']), ''])
+                for objection in vote['blocking_objections']:
+                    lines.extend(['Blocking objection', '', quote(objection), ''])
+            else:
+                lines.extend(['No verified vote.', ''])
+            raw = self.state['calls'].get(f'3-{name}', {}).get('raw')
+            if raw and available(raw, diagnostic=False):
+                lines.extend([f'[Original vote response]({raw})', ''])
+        return lines
+
     def report(self, *, live_inputs=True):
         s = self.state
         expected = self.report_target()
@@ -503,32 +577,36 @@ class Council:
         for snapshot, source in s['inputs'].items():
             lines.append(f'- {source} — {snapshot} — SHA-256 {s["artifacts"][snapshot]}')
 
-        def available(name):
+        def available(name, *, diagnostic=True):
             try:
                 return self.artifact(name) if name in s['artifacts'] else ''
             except SizeError as exc:
                 if not live_inputs:
                     raise UsageError(f'Archived {name} exceeds the current size limit for regenerating {REPORT}. '
                                      f'Restore the original {REPORT} and retry.') from exc
-                return f'[Recorded artifact {name} exceeds the current size limit.]'
+                return f'[Recorded artifact {name} exceeds the current size limit.]' if diagnostic else ''
             except (OSError, ValueError):
-                return '[Recorded artifact is missing or changed.]'
+                return '[Recorded artifact is missing or changed.]' if diagnostic else ''
         lines.extend(['', available('brief.md') or 'No verified brief is available.'])
         candidate = available(CANDIDATE + '.md')
         heading = 'Selected option and rationale' if s['status'] == 'agreed' else 'Candidate option and rationale'
         lines.extend(['', '## ' + heading, '', candidate or 'No candidate was frozen.'])
-        lines.extend(['', '## Alternatives and tradeoffs', ''])
-        for name in s['participants']:
-            review = available(f'{name}-round-2.md') or available(f'{name}-round-1.md')
-            lines.extend([f'### {name}', '', review or 'No completed proposal or review.', ''])
-        lines.extend(['## Votes and remaining objections', ''])
-        for name in s['participants']:
-            vote = available(f'{name}-vote.json')
-            lines.extend([f'### {name} ({"manual" if name in s["manual"] else "automatic"})', '',
-                          vote or 'No verified vote.', ''])
-            raw = s['calls'].get(f'3-{name}', {}).get('raw')
-            if raw:
-                lines.extend([f'Participant response: {raw}', ''])
+        if s.get('participant_summaries'):
+            lines.extend(['', *self.participant_summaries(available)])
+        else:
+            # Closed reports must regenerate with their original digest.
+            lines.extend(['', '## Alternatives and tradeoffs', ''])
+            for name in s['participants']:
+                review = available(f'{name}-round-2.md') or available(f'{name}-round-1.md')
+                lines.extend([f'### {name}', '', review or 'No completed proposal or review.', ''])
+            lines.extend(['## Votes and remaining objections', ''])
+            for name in s['participants']:
+                vote = available(f'{name}-vote.json')
+                lines.extend([f'### {name} ({"manual" if name in s["manual"] else "automatic"})', '',
+                              vote or 'No verified vote.', ''])
+                raw = s['calls'].get(f'3-{name}', {}).get('raw')
+                if raw:
+                    lines.extend([f'Participant response: {raw}', ''])
         lines.extend(['## Validation', '', 'Recorded hashes identify the exact decision inputs. Each completed '
                       'participant turn has its packet and response under packets/ and replies/. Automatic '
                       'transport diagnostics are under calls/. Project implementation and acceptance checks '
@@ -623,6 +701,23 @@ class Council:
             raise UsageError(f'{command} is unavailable while the council is {s["status"]}.')
 
 
+def response_excerpt(response):
+    """Select the participant's opening summary, or quote a labelled excerpt verbatim."""
+    text = response.strip()
+    heading = re.match(r'## My summary[ \t]*\r?\n', text)
+    content = text[heading.end():].lstrip() if heading else text
+    first_section = re.split(r'(?m)^#{1,6}[ \t]+', content, maxsplit=1)[0].strip()
+    summary = bool(heading and first_section)
+    if not first_section:
+        # Skip introductory Markdown headings on replies without the requested format.
+        first_section = re.sub(r'\A(?:#{1,6}[ \t]+[^\n]*\n\s*)+', '', text).strip() or text
+    paragraph = re.split(r'\r?\n[ \t]*\r?\n', first_section, maxsplit=1)[0]
+    if len(paragraph) > 600:
+        end = paragraph.rfind(' ', 0, 600)
+        return 'excerpt', paragraph[:end if end > 0 else 600]
+    return ('participant summary' if summary else 'excerpt'), paragraph
+
+
 def selected(text):
     names = [part.strip() for part in text.split(',')]
     if len(set(names)) != len(names) or any(name not in PARTICIPANTS for name in names):
@@ -649,7 +744,7 @@ def start(args, root):
     sync_directory(decisions)
     state = dict(version=1, project=str(root), run_id=run_id, participants=names, manual=manual,
                  max_calls=args.max_calls, used=0, round=0, status='initializing', in_flight=None,
-                 inputs={}, probes={}, calls={}, artifacts={}, transport_files={})
+                 inputs={}, probes={}, calls={}, artifacts={}, transport_files={}, participant_summaries=True)
     council = Council(root, path, state)
     with lock_run(path):
         council.save()
@@ -700,7 +795,7 @@ def parser():
     s.add_argument('--participants', default='codex,claude', help='comma-separated CLI IDs, or all nine with all')
     s.add_argument('--manual', default='', metavar='LIST', help='IDs to relay manually, or all selected participants')
     s.add_argument('--max-calls', type=int, default=6)
-    for name in ('review', 'vote', 'packet', 'reply', 'finalize', 'block', 'status'):
+    for name in ('review', 'vote', 'recheck-vote', 'packet', 'reply', 'finalize', 'block', 'status'):
         sub = commands.add_parser(name)
         sub.add_argument('run')
         if name in ('packet', 'reply'):
@@ -732,12 +827,16 @@ def main(argv=None):
                 if state.get('version') != 1 or state.get('project') != str(root) or state.get('run_id') != path.name:
                     raise UsageError('This run does not match the current project or supported journal version.')
                 council = Council(root, path, state)
-                try:
-                    council.act(args)
-                except UsageError:
-                    raise
-                except (Exception, KeyboardInterrupt) as exc:
-                    council.finish('blocked', f'{type(exc).__name__}: {exc}')
+                if args.command == 'recheck-vote':
+                    # Failed rechecks must preserve the original blocker for inspection or retry.
+                    council.recheck_vote()
+                else:
+                    try:
+                        council.act(args)
+                    except UsageError:
+                        raise
+                    except (Exception, KeyboardInterrupt) as exc:
+                        council.finish('blocked', f'{type(exc).__name__}: {exc}')
         status = council.state['status']
         if args.command != 'packet' or status == 'blocked':
             print(f'{council.path.relative_to(root)}  {status}  calls {council.state["used"]}/{council.state["max_calls"]}')
