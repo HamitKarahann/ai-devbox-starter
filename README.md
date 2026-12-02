@@ -6,7 +6,7 @@ full-stack toolchains. It supports both `amd64` and `arm64`.
 Run `devbox-toolkit roles` in the container to see the five global role profiles
 for Codex, Claude Code and GitHub Copilot CLI. Inside any of their chats, type
 `!devbox-toolkit roles`. In Copilot, `/agent` also lets you select a role.
-[Copilot sohbetine yapıştırılacak ortak karar örneği](examples/copilot-council/README.md) · [Görev dağıtma ve doğrulama örneği](examples/workflow/README.md)
+[Copilot ile .NET hava tahmini API’si oluştur](examples/copilot-council/README.md) · [Görev dağıtma ve doğrulama örneği](examples/workflow/README.md)
 
 ## Included tools
 

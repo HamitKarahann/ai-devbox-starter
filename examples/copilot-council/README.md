@@ -1,10 +1,34 @@
-# Copilot ile Codex ve Claude’u aynı kararda buluştur
+# Copilot ile .NET hava tahmini API’si oluştur
 
-Copilot sohbetin açıksa [hazır mesajı kopyalayıp sohbete yapıştır](#copilot-sohbetine-tek-mesaj-gönder).
+## Copilot sohbetine tek mesaj gönder
 
-## Önce devbox rollerini gör
+Devbox içinde açık olan **Copilot sohbetine** şu mesajı yapıştır:
 
-**Container’daki Bash terminalinde** `devbox-toolkit roles` çalıştır. Her rol için Codex, Claude ve Copilot sütunlarını görürsün. `present` o kullanıcının rol dosyasının bulunduğunu, `missing` eksik olduğunu gösterir. Eksik rolleri aşağıdaki ilk kurulum adımında kurabilirsin.
+```text
+/workspace altında yeni bir klasörde WeatherForecastApi adında bir .NET 10 Minimal API oluştur.
+GET /weatherforecast şu örnek tahmini JSON olarak döndürsün:
+{"city":"Ankara","temperatureC":18,"summary":"Güneşli"}
+
+Projeyi derle. Devbox içinde 0.0.0.0 üzerinde, Compose’un yayımladığı boş bir portta çalıştır (örneğin 3001).
+Adrese gerçek bir GET isteği gönder. HTTP 200 ve beklenen JSON’u doğrulayınca
+projeyi nerede oluşturduğunu ve tarayıcımda açabileceğim adresi göster.
+```
+
+Copilot 3001’i kullanırsa bilgisayarındaki tarayıcıda `http://localhost:3001/weatherforecast` adresini aç. Başka bir port kullanırsa son mesajındaki adresi aç.
+
+Copilot’u ilk kez açmak için bilgisayarındaki terminalden `docker exec -it ai-devbox bash` ile devbox’a gir, ardından `copilot` yaz. [Devbox kurulumu](../../README.md#quick-start)
+
+<details>
+<summary>Aynı örnekte Codex ve Claude da görüş versin</summary>
+
+Mesajın sonuna şunu ekle: “API’yi yazmadan önce Codex ve Claude’a bu yanıtı nasıl test edeceklerini sor. İkisi de otomatik katılabiliyorsa `agent-council` ile en fazla altı çağrı kullan. Ardından projeyi oluşturup çalıştır ve gerçek sonucu göster.”
+
+</details>
+
+<details>
+<summary>Devbox rollerini nasıl görürüm?</summary>
+
+**Container’daki Bash terminalinde** `devbox-toolkit roles` çalıştır. Her rol için Codex, Claude ve Copilot sütunlarını görürsün. `present` o kullanıcının rol dosyasının bulunduğunu, `missing` eksik olduğunu gösterir. Rol dosyalarını kurmak için container içinde `devbox-toolkit install --cli all` çalıştırabilirsin.
 
 **Zaten bir sohbetteysen** boş giriş satırına önce `!` yaz, ardından `devbox-toolkit roles` yazıp Enter’a bas. Üç CLI’da da aynı tablo açılır. Tek bir aracın rollerini görmek için aşağıdaki komutları kullan.
 
@@ -16,54 +40,4 @@ Copilot sohbetin açıksa [hazır mesajı kopyalayıp sohbete yapıştır](#copi
 
 Örneğin, bitmiş bir değişikliği inceletmek için **`devbox-reviewer`** kullanılır. Diğer roller `devbox-researcher` (araştırma), `devbox-architect` (tasarım), `devbox-coder` (uygulama) ve `devbox-refactorer` (davranışı koruyarak iyileştirme). Sohbete “Son değişiklikleri devbox-reviewer ile incele” yazabilirsin. [Codex CLI](https://developers.openai.com/codex/cli/) · [Claude Code alt ajanları](https://code.claude.com/docs/en/sub-agents) · [Copilot komutları](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)
 
-## Copilot sohbetine tek mesaj gönder
-
-Devbox içinde Copilot zaten açıksa aşağıdaki mesajı doğrudan **sohbete** yapıştır. Örnek ölçümleri mesajda veriyorsun. Copilot bunları dosyaya kaydedip iki katılımcıya aynı kanıtı gönderecek. Bu örnek, seçtiğin sağlayıcılarda üç turda toplam en fazla altı katılımcı çağrısına izin verir.
-
-```text
-agent-council iş akışını kullan. Koordinatör sen ol, Codex ve Claude katılımcı olsun.
-Birlikte şu kararı verin: Sipariş CSV'sini HTTP isteği sırasında mı üretelim,
-arka planda mı hazırlayalım, yoksa rapora göre iki yöntemi de mi kullanalım?
-
-Bunlar örnek ölçümler ve gereksinimler:
-- Günde 100 CSV isteğinin 95'i 2 saniyede, 5'i 45 saniyede tamamlanıyor.
-- HTTP geçidi 30 saniyede bağlantıyı kapatıyor.
-- Bir arka plan işçisi var. Dosya saklama ve indirme bildirimi henüz yok.
-- Küçük rapor hemen indirilebilmeli. Büyük rapor için kullanıcı isteği tekrarlamamalı.
-
-Devbox içinde /workspace altında bu deneme için yeni bir klasör oluştur.
-Verdiğim ölçümleri olcumler.md olarak kaydet. Soruyu, kısıtları, kabul ölçütlerini
-ve yanıt dilinin Türkçe olduğunu brief.md dosyasına yaz.
-Bütün görüşmeyi bu klasörden yürüt. Codex ve Claude'un otomatik katılabildiğini
-kontrol et. İkisi de hazırsa aynı brief ve ölçümlerle üç turda en fazla 6 çağrı kullan.
-Biri otomatik katılamıyorsa nedenini bildir ve çağrı harcamadan dur.
-
-İlk turda bağımsız görüşlerini al. İkinci turda önerileri birbirlerine incelet.
-Sonra tek bir karar metnini ikisine de oylat. Son mesajında her birinin önerisini,
-çapraz değerlendirmesini ve oy gerekçesini kendi sözlerinden kısa alıntılarla göster.
-Kararın durumunu, kalan itirazları ve decision.md dosyasının tam yolunu ver.
-Yalnızca karar istiyorum. Uygulama kodu yazma.
-```
-
-Copilot `manual` görünse de bu örnekte koordinatör olabilir. Otomatik oy verebilmesi gereken katılımcılar Codex ve Claude. Üçüncü bir katılımcı, örneğin OpenCode, istiyorsan mesajdaki listeyi `codex,claude,opencode` ve çağrı bütçesini **9** olarak değiştir. Her katılımcı hakkındaki güncel uygunluğu örnek klasöründen çalışan `devbox-council list` belirler.
-
-## Copilot’u ilk kez açıyorsan
-
-Devbox çalışırken bilgisayarındaki terminalden `docker exec -it ai-devbox bash` ile bağlan. Container içinde aşağıdaki komutları çalıştır. İlk komut rolleri ve skill’leri bu kullanıcının kalıcı home dizinine kurar. Daha önce kurduysan doğrudan `copilot` ile sohbeti açabilirsin. [Devbox kurulumu](../../README.md#quick-start)
-
-```bash
-devbox-toolkit install --cli all
-codex login status
-claude auth status
-copilot
-```
-
-Gerekiyorsa container içinde Codex için `codex login --device-auth`, Claude için `claude auth login`, Copilot için `copilot login --device-code` ile oturum aç. Copilot terminal komutları için onay isterse çalıştıracağı komutu görüp onaylayabilirsin.
-
-## Sonucu oku
-
-Copilot’un son mesajında iki katılımcının sözlerini, oylarını ve `decision.md` yolunu görürsün. `agreed` ikisinin de aynı metni koşulsuz kabul ettiğini, `needs_user_decision` karara bağlanacak bir itiraz kaldığını, `blocked` ise görüşmenin tamamlanamadığını belirtir.
-
-Sonucu sohbetten incelemek için “Bu görüşmenin karar dosyasını aç. Codex ve Claude'un ayrı oylarını ve kaynak dosyalarını göster” yazabilirsin. Bash’ten incelemeyi tercih edersen görüşmenin oluşturulduğu örnek klasöründe `devbox-council status decisions/<görüşme-kimliği>` çalıştır. Tam oylar görüşme klasöründeki `codex-vote.json` ve `claude-vote.json` dosyalarındadır.
-
-Eski bir görüşmede son oy kaydedilmişse ve tek hata geçerli JSON’un Markdown kod bloğu içinde gelmesiyse, aynı örnek klasöründe `devbox-council recheck-vote decisions/<görüşme-kimliği>` saklanan oyu yeni çağrı harcamadan doğrular.
+</details>
