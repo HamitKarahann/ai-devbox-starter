@@ -412,10 +412,12 @@ RUN --mount=type=bind,source=scripts,target=/tmp/devbox-scripts set -eu; \
     done; \
     /usr/bin/python3 -B -m unittest discover -s /tmp/devbox-scripts/tests
 RUN chmod -R a+rX /usr/local/share/devbox-agent-toolkit \
-    && chmod 0755 /usr/local/share/devbox-agent-toolkit/{install,council_cli}.py \
+    && chmod 0755 /usr/local/share/devbox-agent-toolkit/{install,council_cli,workflow_cli}.py \
     && ln -s /usr/local/share/devbox-agent-toolkit/install.py /usr/local/bin/devbox-toolkit \
     && ln -s /usr/local/share/devbox-agent-toolkit/council_cli.py /usr/local/bin/devbox-council \
+    && ln -s /usr/local/share/devbox-agent-toolkit/workflow_cli.py /usr/local/bin/devbox-workflow \
     && devbox-council guide >/dev/null \
+    && devbox-workflow guide >/dev/null \
     && /usr/bin/python3 -B -m unittest discover -s /usr/local/share/devbox-agent-toolkit/tests
 
 WORKDIR /workspace

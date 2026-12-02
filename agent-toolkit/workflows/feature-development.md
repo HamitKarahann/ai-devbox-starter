@@ -2,6 +2,8 @@
 
 The main session coordinates. Read repository instructions first. Keep project decisions and evidence in the repository's existing feature tracker or `tasks/<feature>/`. The adjacent `../templates/feature/` directory contains starting points. Create only records the feature needs. The coordinator alone updates shared records. Workers return handoffs.
 
+For a coordinated implementation in a Git project, use `devbox-workflow` in the primary checkout. Run `devbox-workflow status` before creating tasks. The record under `.devbox-workflow/` is shared by this project's tasks. The installed [task command guide](task-commands.md) includes the full lifecycle. Keep project briefs, design and test evidence in their existing locations and reference them from the task.
+
 1. Agree on the objective, acceptance IDs, constraints and non-goals. Record the starting revision and local changes. Run relevant baseline checks and record exit statuses and existing failures.
 2. Give `devbox-researcher` a bounded brief. Capture relevant conventions, dependency versions, official sources, applicability, tradeoffs and uncertainty. Prefer installed skills. For a candidate skill, inspect its source, revision, instructions, scripts, dependencies and permissions before presenting options. Install only the skill and revision the user selects. Record pending approvals and continue independent work.
 3. Ask `devbox-architect` to design the interfaces, data flow, ownership, compatibility, errors and verification approach. Record consequential alternatives and the reasons for decisions. The coordinator resolves scope questions and routes contract changes to affected workers.
