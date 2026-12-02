@@ -124,6 +124,46 @@ class CouncilPrimary(unittest.TestCase):
             with self.assertRaisesRegex(ParticipantError, "--manual codex"):
                 clients._codex_profile(Path(tmp))
 
+    def test_codex_accepts_redundant_project_selections_without_importing_project_files(self):
+        source = self.work / "home"
+        source.mkdir()
+        project = self.work / "project"
+        folder = project / ".codex"
+        folder.mkdir(parents=True)
+        self.enterContext(chdir(project))
+        self.enterContext(patch.dict(os.environ, {"CODEX_HOME": str(source)}, clear=True))
+        self.enterContext(patch.object(clients, "_CODEX_SYSTEM", self.policy))
+        settings = 'model="selected"\nmodel_reasoning_effort="high"\n[agents]\nenabled=true\nmax_concurrent_threads_per_session=5\n'
+        original = source / "config.toml"
+        original.write_text(settings)
+        (folder / "config.toml").write_text(settings)
+        (project / "AGENTS.md").write_text("Only for native project sessions")
+        (folder / "agents").mkdir()
+        (folder / "agents/private.toml").write_text('developer_instructions="Private role"')
+        for trust in ("trusted", "untrusted"):
+            original.write_text(settings + f'\n[projects."{project}"]\ntrust_level="{trust}"\n')
+            with self.subTest(trust=trust), tempfile.TemporaryDirectory(dir=self.work) as tmp:
+                env = clients._codex_profile(Path(tmp))
+                private = Path(env["CODEX_HOME"])
+                self.assertEqual(list(private.iterdir()), [private / "config.toml"])
+                self.assertEqual(tomllib.loads((private / "config.toml").read_text()),
+                                 {"model": "selected", "model_reasoning_effort": "high"})
+
+        for extra, category in (('model_provider="alternate"\n', 'model_provider'),
+                                ('profile="alternate"\n', 'outside the supported'),
+                                ('[model_providers.alternate]\nbase_url="https://example.invalid"\n', 'outside the supported'),
+                                ('[agents.helper]\nconfig_file="role.toml"\n', 'subagent'),
+                                ('[agents]\nenabled=1\n', 'subagent'),
+                                ('[malformed', 'could not be read')):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory(dir=self.work) as tmp:
+                (folder / "config.toml").write_text('model="selected"\n' + extra)
+                with self.assertRaisesRegex(ParticipantError, "project configuration.*--manual codex") as failure:
+                    clients._codex_profile(Path(tmp))
+                self.assertIn(str(folder / "config.toml"), str(failure.exception))
+                self.assertIn(category, str(failure.exception))
+                self.assertNotIn("https://example.invalid", str(failure.exception))
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_codex_rejects_uncertain_policy_and_nonportable_logins_before_dispatch(self):
         self.enterContext(patch.dict(os.environ, {"CODEX_HOME": str(self.work)}, clear=True))
         self.enterContext(patch.object(clients, "_CODEX_SYSTEM", self.work / "system"))

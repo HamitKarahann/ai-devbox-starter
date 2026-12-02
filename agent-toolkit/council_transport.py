@@ -37,6 +37,9 @@ class Adapter:
     decode: Callable[[str, Path], str] | None = None
     manual_reason: str = ""
     probe_env: Callable[[Path], dict[str, str]] | None = None
+    # For interactive protocols, a packaged driver speaks to the selected native
+    # executable inside the same bounded process group.
+    driver: tuple[str, ...] = ()
 
     def check_automatic(self, work):
         # Use the real preparation path with no packet or model process. Some
@@ -487,7 +490,8 @@ def run_participant(name, prompt, artifacts, timeout=180, *, before_dispatch=Non
                         raise subprocess.TimeoutExpired(adapter.binary, timeout)
                     if before_dispatch is not None:
                         before_dispatch()
-                    code = execute([binary, *invocation.argv[1:]], work, env, data, stdout, stderr, remaining)
+                    code = execute([*adapter.driver, binary, *invocation.argv[1:]], work, env,
+                                   data, stdout, stderr, remaining)
                 if code:
                     raise ParticipantError(f"{name} exited {code}; inspect {stdout_path} and {stderr_path}")
             with stdout_path.open(encoding="utf-8", newline="") as stream:

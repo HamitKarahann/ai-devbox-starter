@@ -1,6 +1,7 @@
 """Headless council turns using the participant's configured provider and model."""
 from contextlib import closing, contextmanager
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -12,9 +13,12 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
+
+import tomlkit
 
 from council_transport import (
-    Adapter, Invocation, ParticipantError, check_vertex_adc, cwd_dependent_aws_profiles, execute, git_worktree_roots,
+    Adapter, Invocation, ParticipantError, check_vertex_adc, coordinator_search_path, cwd_dependent_aws_profiles, execute, git_worktree_roots,
     check_vertex_account, google_credentials_env, jsonl_events, native_settings, selected_vertex_adc,
 )
 from storage import Conflict, access_acl, atomic, set_metadata, sync_directory
@@ -1000,8 +1004,9 @@ def family_default_model(binary, current, env, work):
                 or not all(isinstance(value, str) and value for value in (provider, model))):
             raise ValueError
         return provider, model
-    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, AttributeError):
-        raise ParticipantError(f"Cannot verify the native default model. Use --manual {binary}.") from None
+    except (ParticipantError, sqlite3.Error, OSError, ValueError, TypeError, KeyError, AttributeError):
+        raise ParticipantError(f"Cannot verify the native default model. Select your provider/model in "
+                               f"{binary}'s personal configuration or use --manual {binary}.") from None
 
 
 def stage_family_aws(env):
@@ -1082,7 +1087,7 @@ def check_family_aws(binary, current, names, ini_paths):
                                f"Use --manual {binary}.")
 
 
-def prepare_provider_profiles(binary, current, env, work=None):
+def prepare_provider_profiles(binary, current, env, work=None, *, resolve_default=False):
     model = family_configured_model(binary, current)
     state = Path(env.get("XDG_STATE_HOME") or os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     recent = [] if model else family_recent_models(binary, state)
@@ -1106,16 +1111,23 @@ def prepare_provider_profiles(binary, current, env, work=None):
     except ParticipantError:
         if model or work is None:
             raise
-        # A model in the inventory needs manual credentials, but it may be
-        # inactive. Check the model actually selected by this private snapshot.
-        if vertex:
-            stage_family_adc(env, adc)
-        selection = family_default_model(binary, current, env, work)
-        check_family_aws(binary, current, family_bedrock_providers(configured, [selection]), ini_paths)
-        family_vertex_credentials(binary, current, [selection], adc)
-        return "/".join(selection)
-    if uses_adc:
+        # One of the possible routes needs manual credentials; it may be inactive.
+    else:
+        if model or not resolve_default:
+            if uses_adc:
+                stage_family_adc(env, adc)
+            return
+    if vertex:
         stage_family_adc(env, adc)
+    selection = family_default_model(binary, current, env, work)
+    selected_bedrock = family_bedrock_providers(configured, [selection])
+    if selected_bedrock and not ini_paths:
+        ini_paths = stage_family_aws(env)
+    check_family_aws(binary, current, selected_bedrock, ini_paths)
+    selected_adc = selected_vertex_adc(os.environ)
+    if family_vertex_credentials(binary, current, [selection], selected_adc):
+        stage_family_adc(env, selected_adc)
+    return "/".join(selection)
 
 
 def native_family_pure(binary):
@@ -1141,7 +1153,7 @@ def verified_family_config(binary, work, env):
     return config
 
 
-def check_family_credentials(binary, current):
+def family_external_accounts():
     # Azure CLI and gh logins may depend on a keychain outside the private home.
     home = Path.home()
     xdg_config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
@@ -1152,27 +1164,49 @@ def check_family_credentials(binary, current):
         external["azure"] = "Azure CLI"
     if (gh / "hosts.yml").is_file():
         external["github-copilot"] = "GitHub CLI"
-    if not external:
-        return
+    return external
 
-    ids = provider_ids(binary, current)
-    if not ids:
-        if allowed_providers(external, current):
-            raise ParticipantError(f"{binary} could not verify the provider for its local accounts. "
-                                   "Select a model or use packet exchange.")
+
+def check_family_credentials(binary, current, model, external):
+    provider = model.partition("/")[0]
+    if provider not in external:
         return
-    native_auth = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") / binary / "auth.json"
-    for name in ids.intersection(external):
-        supplied = os.environ.get(binary.upper() + "_AUTH_CONTENT")
-        try:
-            records = json.loads(supplied or (native_auth.read_text() if native_auth.is_file() else "{}"))
-        except (ValueError, OSError):
-            records = {}
-        if (isinstance(records, dict) and records.get(name) or
-                current.get("provider", {}).get(name, {}).get("options", {}).get("apiKey") or
-                name == "azure" and os.environ.get("AZURE_OPENAI_API_KEY")):
-            continue
-        raise ParticipantError(f"{binary} uses a {external[name]} account outside its private home. Use packet exchange.")
+    native_auth = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / binary / "auth.json"
+    supplied = os.environ.get(binary.upper() + "_AUTH_CONTENT")
+    try:
+        records = json.loads(supplied or (native_auth.read_text() if native_auth.is_file() else "{}"))
+    except (ValueError, OSError):
+        records = {}
+    if (isinstance(records, dict) and records.get(provider) or
+            current.get("provider", {}).get(provider, {}).get("options", {}).get("apiKey") or
+            provider == "azure" and os.environ.get("AZURE_OPENAI_API_KEY")):
+        return
+    raise ParticipantError(f"{binary} uses a {external[provider]} account outside its private home. "
+                           f"Use --manual {binary} for this account.")
+
+
+def copy_family_catalog(binary, env, work):
+    # Both native resolvers try their selected models.dev catalog before
+    # using a bundled inventory. A different inventory can change the default.
+    key = binary.upper() + "_MODELS_PATH"
+    if key in os.environ:
+        source = Path(os.environ[key]).absolute()
+    else:
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        if not cache.is_absolute():
+            raise ParticipantError(f"{binary} needs an absolute XDG_CACHE_HOME. Use --manual {binary}.")
+        url = os.environ.get(binary.upper() + "_MODELS_URL") or "https://models.dev"
+        filename = "models.json"
+        if url != "https://models.dev":
+            filename = "models-" + hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest() + ".json"
+        source = cache / binary / filename
+    if source.is_file():
+        target = work / "model-catalog.json"
+        shutil.copyfile(source, target)
+        env[key] = str(target)
+    elif key in os.environ:
+        # Retain an explicitly missing override's native fallback.
+        env[key] = str(source)
 
 
 def private_storage(binary, work):
@@ -1204,14 +1238,19 @@ def private_storage(binary, work):
     models = shared_state / binary / "model.json"
     if models.is_file():
         shutil.copyfile(models, state / models.name)
+    copy_family_catalog(binary, env, work)
     return env
 
 
 def opencode_family(binary, prompt, work):
     env = private_storage(binary, work)
     current = verified_family_config(binary, work, env)
-    check_family_credentials(binary, current)
-    resolved_model = prepare_provider_profiles(binary, current, env, work)
+    external = family_external_accounts()
+    # A gh or az login alone does not select a provider. Let the native CLI
+    # choose from its inventory and recents, then pin precisely the route we checked.
+    resolve_default = bool(allowed_providers(external, current))
+    resolved_model = prepare_provider_profiles(binary, current, env, work, resolve_default=resolve_default)
+    check_family_credentials(binary, current, resolved_model or family_configured_model(binary, current), external)
     default = current.get("default_agent") or ("code" if binary == "kilo" else "build")
     previous = current.get("agent", {}).get(default, {})
     profile = {k: previous[k] for k in ("model", "variant") if k in previous}
@@ -1232,6 +1271,10 @@ def opencode_family(binary, prompt, work):
     # These CLIs fall back to their default agent if a requested agent is
     # missing. Prove that the actual primary agent loaded and every tool is off.
     effective = inspect_native(binary, ["agent", name], work, env)
+    if resolved_model:
+        provider, _, model = resolved_model.partition("/")
+        if effective.get("model") != {"providerID": provider, "modelID": model}:
+            raise ParticipantError(f"{binary} did not retain its selected model. Use --manual {binary}.")
     tools = effective.get("tools", {})
     rules = [rule for rule in effective.get("permission", []) if rule.get("permission") != "external_directory"]
     if (effective.get("name") != name or effective.get("mode") != "primary"
@@ -1265,6 +1308,91 @@ def opencode_text(stdout, work):
     return response_text("\n".join(replies))
 
 
+KIMI_DRIVER = (sys.executable, "-I", str(Path(__file__).resolve().with_name("council_kimi_acp.py")))
+KIMI_RUNTIME_OVERRIDES = ("NODE_OPTIONS", "LD_PRELOAD", "LD_AUDIT", "KIMI_CODE_FLOW_CONFIG",
+                          "KIMI_PLUGIN_DIR_PATH", "KIMI_SKILL_DIR")
+
+
+def kimi_env(work):
+    return {**dict.fromkeys(KIMI_RUNTIME_OVERRIDES, ""),
+            "HOME": str(work), "KIMI_CODE_HOME": str(work / ".kimi-code"), "KIMI_DISABLE_TELEMETRY": "1",
+            "KIMI_CODE_NO_AUTO_UPDATE": "1", "KIMI_DISABLE_CRON": "1", "KIMI_CODE_BUILTIN_PRODUCT_SKILLS": "0",
+            "KIMI_LOG_LEVEL": "off", "KIMI_CODE_TRUST_WORKSPACE": "0", "KIMI_CODE_INFINITE_RETRY": "0",
+            "KIMI_STARTUP_TRACE": "", "KIMI_STARTUP_TRACE_LOG": str(work / "startup.log"),
+            "KIMI_CODE_CACHE_DIR": str(work / ".cache/kimi"), "KIMI_SHARE_DIR": str(work / ".kimi"),
+            "KIMI_LOOP_MAX_ATTEMPTS_PER_STEP": "1", "KIMI_LOOP_MAX_STEPS_PER_TURN": "1",
+            "XDG_CONFIG_HOME": str(work / ".config"), "XDG_DATA_HOME": str(work / ".local/share"),
+            "XDG_STATE_HOME": str(work / ".local/state"), "XDG_CACHE_HOME": str(work / ".cache"),
+            "NODE_DEBUG": "", "NODE_DEBUG_NATIVE": "", "NODE_V8_COVERAGE": "",
+            "SSLKEYLOGFILE": "", "OTEL_SDK_DISABLED": "true"}
+
+
+def kimi(packet, work):
+    if any(os.environ.get(key) for key in KIMI_RUNTIME_OVERRIDES):
+        raise ParticipantError("Kimi's runtime startup overrides cannot be isolated. Use --manual kimi.")
+    source = Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code") / "config.toml"
+    try:
+        with source.open("rb") as settings:
+            profile = tomllib.load(settings)
+    except FileNotFoundError:
+        profile = {}
+    env = kimi_env(work)
+    selected = {k: profile[k] for k in ("thinking", "identity") if k in profile}
+    if os.environ.get("KIMI_MODEL_NAME", "").strip():
+        if not os.environ.get("KIMI_MODEL_API_KEY", "").strip():
+            raise ParticipantError("Kimi's environment-selected model needs KIMI_MODEL_API_KEY. Use --manual kimi.")
+        if "__kimi_env__" in profile.get("providers", {}) or "__kimi_env_model__" in profile.get("models", {}):
+            raise ParticipantError("Kimi combines a configured provider with its environment model. Use --manual kimi.")
+        alias = "__kimi_env_model__"
+    else:
+        alias = profile.get("default_model")
+        if not isinstance(alias, str) or not alias or alias not in profile.get("models", {}):
+            raise ParticipantError("Select a Kimi default model with a configured API-key provider, or set "
+                                   "KIMI_MODEL_NAME and KIMI_MODEL_API_KEY for the desired provider. Use --manual kimi otherwise.")
+        model = profile["models"][alias]
+        provider_id = model.get("provider") if isinstance(model, dict) else None
+        provider = profile.get("providers", {}).get(provider_id, {})
+        key_names = {"kimi": "KIMI_API_KEY", "openai": "OPENAI_API_KEY", "openai_responses": "OPENAI_API_KEY",
+                     "anthropic": "ANTHROPIC_API_KEY"}
+        if (not isinstance(provider, dict) or provider.get("type") not in key_names
+                or provider.get("oauth") or model.get("oauth") or model.get("aws")
+                or model.get("provider_id", provider_id) != provider_id
+                or model.get("protocol") in {"vertexai", "bedrock"}):
+            raise ParticipantError("This Kimi login needs a provider store outside the isolated session. "
+                                   "Use --manual kimi or a native API-key model profile.")
+        declared = provider.get("api_key_env")
+        if model.get("api_key"):
+            key = model["api_key"]
+        elif declared:
+            key = os.environ.get(declared) if declared not in env else None
+        else:
+            key = provider.get("api_key") or provider.get("env", {}).get(key_names[provider["type"]])
+        if not isinstance(key, str) or not key.strip():
+            raise ParticipantError("Kimi's selected provider needs a configured, nonempty API key. Use --manual kimi.")
+        selected.update(default_model=alias, models={alias: model}, providers={provider_id: provider})
+    env["DEVBOX_KIMI_ACP_MODEL"] = alias
+    private = Path(env["KIMI_CODE_HOME"])
+    agents = private / "agents"
+    agents.mkdir(parents=True, mode=0o700)
+    (work / "workspace").mkdir(mode=0o700)
+    selected.update(telemetry=False, builtin_product_skills=False, tools={"enabled": ["*"]},
+                    loop_control={"reserved_context_size": 0, "compaction_max_attempts": 1})
+    # Kimi documents that the global non-MCP wildcard matches no tool. The
+    # default profile also independently excludes tools, subagents and injections.
+    (private / "config.toml").write_text(tomlkit.dumps(selected), encoding="utf-8")
+    (agents / "agent.md").write_text("---\nname: agent\ndescription: Council discussion\noverride: true\n"
+                                     "tools: []\nsubagents: []\n---\nDiscuss only the supplied council packet.\n",
+                                     encoding="utf-8")
+    binary = shutil.which("kimi", path=coordinator_search_path(os.environ))
+    if not binary:
+        raise ParticipantError("kimi is missing from PATH")
+    rc = execute([*KIMI_DRIVER, binary, "acp", "--probe"], work, os.environ | env, b"",
+                 subprocess.DEVNULL, subprocess.DEVNULL, 12)
+    if rc:
+        raise ParticipantError("Could not confirm Kimi Code 2.8.1 ACP and the selected authenticated model. Use --manual kimi.")
+    return Invocation(["kimi", "acp"], packet, env)
+
+
 ADAPTERS = {
     "gemini": Adapter("gemini", ("--version",), ("--help",),
                       ("--skip-trust", "--admin-policy", "--approval-mode", "--output-format", "--prompt"),
@@ -1273,11 +1401,8 @@ ADAPTERS = {
                     ("--safe-mode", "--max-tool-calls", "--advisor", "--chat-recording", "--telemetry",
                      "--telemetry-log-prompts", "--openai-logging", "--openai-logging-dir", "--output-format", "--prompt"),
                     qwen, qwen_text, probe_env=qwen_env),
-    "kimi": Adapter("kimi", ("--version",), ("--help",), (), None,
-                    manual_reason="Kimi print mode takes the packet in process arguments. For manual "
-                                  "exchange, paste the packet into a fresh interactive Kimi session "
-                                  "with an isolated home, an empty skills directory and an --agent-file "
-                                  "declaring tools: [] and subagents: []. Use the selected provider."),
+    "kimi": Adapter("kimi", ("--version",), ("acp", "--help"), ("acp",), kimi,
+                    probe_env=kimi_env, driver=KIMI_DRIVER),
     **{name: Adapter(name, ("--version",), ("run", "--help"), ("--pure", "--agent", "--format"),
                      lambda prompt, work, binary=name: opencode_family(binary, prompt, work), opencode_text,
                      probe_env=lambda work, binary=name: family_probe_env(binary, work))

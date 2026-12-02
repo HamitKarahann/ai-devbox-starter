@@ -54,6 +54,8 @@ devbox-council list
 
 Listede **`codex automatic` ve `claude automatic`** gördüğünde devam et. `copilot manual` yazabilir. Bu örnekte Copilot ana oturumdan komutları çalıştırır. Oyları Codex ve Claude verir. Bu ikisinden biri `manual` veya `unavailable` görünürse aynı satırdaki nedeni kontrol et. `automatic`, aracın otomatik katılımı desteklediğini gösterir. Oturum durumunu 2. adımdaki komutlarla görebilirsin.
 
+Başka bir katılımcı da istiyorsan adını listeye ekle. Örneğin Codex, Claude ve OpenCode için `--participants codex,claude,opencode --max-calls 9` kullanılır. Üçünü de otomatik kullanmak için aynı proje dizininde üç satırın da `automatic` olduğunu kontrol et. Kimi Code 2.8.1 için otomatik aktarım, tanımlı model ve desteklenen API anahtarlı sağlayıcıyla çalışır. [Kimi model ve kimlik bilgisi ayarları](https://moonshotai.github.io/kimi-code/en/configuration/env-vars.html)
+
 ## 4. Copilot’u aç ve görüşmeyi başlat
 
 Aynı klasörde **Bash terminalinden** yeni bir Copilot sohbeti aç.

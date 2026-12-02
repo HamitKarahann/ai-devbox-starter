@@ -35,11 +35,11 @@ class CouncilClients(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         decode(invalid, self.work)
 
-    def test_kimi_requires_private_manual_packet_exchange(self):
+    def test_kimi_dispatches_with_the_packaged_acp_driver(self):
         adapter = clients.ADAPTERS["kimi"]
-        self.assertIsNone(adapter.prepare)
-        self.assertIn("manual", adapter.manual_reason)
-        self.assertIn("tools: []", adapter.manual_reason)
+        self.assertEqual(adapter.help_args, ("acp", "--help"))
+        self.assertIs(adapter.prepare, clients.kimi)
+        self.assertEqual(Path(adapter.driver[-1]).name, "council_kimi_acp.py")
 
     def test_family_private_database_auth_and_model_state(self):
         for binary in ("opencode", "kilo"):

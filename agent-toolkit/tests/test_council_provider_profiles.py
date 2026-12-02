@@ -36,7 +36,7 @@ class ProviderProfiles(unittest.TestCase):
         path.write_text(content)
         return path
 
-    def check(self, config, binary="opencode"):
+    def check(self, config, binary="opencode", *, expect_model=None):
         check = self.work / str(len(list(self.work.iterdir())))
         check.mkdir()
         def storage(cli, args, work, env):
@@ -47,7 +47,12 @@ class ProviderProfiles(unittest.TestCase):
         def inspect(cli, args, work, env):
             if args == ["config"]:
                 return config
+            model = json.loads(env[cli.upper() + "_CONFIG_CONTENT"])["agent"][args[1]].get("model", "")
+            if expect_model is not None:
+                self.assertEqual(model, expect_model)
+            provider, _, model_id = model.partition("/")
             return {"name": args[1], "mode": "primary",
+                    "model": {"providerID": provider, "modelID": model_id},
                     "tools": {"task": False, "bash": False, "edit": False},
                     "permission": [{"permission": "*", "action": "deny", "pattern": "*"}]}
 
@@ -470,12 +475,14 @@ services=
         self.check({"model": "openai/example"})
         self.write(".local/state/opencode/model.json", json.dumps({"recent": [
             {"providerID": "azure", "modelID": "from-account"}]}))
-        with self.assertRaisesRegex(clients.ParticipantError, "Azure CLI"):
+        with patch.object(clients, "family_default_model", return_value=("azure", "from-account")), \
+                self.assertRaisesRegex(clients.ParticipantError, "Azure CLI"):
             self.check({})
         with self.assertRaisesRegex(clients.ParticipantError, "GitHub CLI"):
             self.check({"model": "github-copilot/example"})
         self.write(".local/share/opencode/auth.json", '{"azure":{"type":"api","key":"fixture"}}')
-        self.check({})
+        with patch.object(clients, "family_default_model", return_value=("azure", "from-account")):
+            self.check({}, expect_model="azure/from-account")
 
     def test_excluded_recent_and_configured_providers_do_not_trigger_account_fallback(self):
         self.write(".azure/azureProfile.json", "{}")
@@ -487,8 +494,42 @@ services=
                                   {"enabled_providers": ["azure", "openai"], "disabled_providers": ["azure"]}):
                     with self.subTest(binary=binary, recent=recent, available=available):
                         self.check(available | {"provider": {"azure": {}}}, binary)
-                with self.assertRaisesRegex(clients.ParticipantError, "Azure CLI"):
+                with patch.object(clients, "family_default_model", return_value=("azure", "recent")), \
+                        self.assertRaisesRegex(clients.ParticipantError, "Azure CLI"):
                     self.check({"enabled_providers": ["azure"]}, binary)
+
+    def test_unrelated_logins_allow_only_the_verified_native_default(self):
+        self.write(".config/gh/hosts.yml", "fixture: {}")
+        for cli in ("opencode", "kilo"):
+            with self.subTest(cli=cli):
+                # A stale Copilot recent may be skipped by native model resolution.
+                self.write(f".local/state/{cli}/model.json", json.dumps({"recent": [
+                    {"providerID": "github-copilot", "modelID": "gone"}]}))
+                with patch.object(clients, "family_default_model", return_value=(cli, "org/my/model")) as native:
+                    self.check({}, cli, expect_model=cli + "/org/my/model")
+                    native.assert_called_once()
+                with patch.object(clients, "family_default_model", return_value=("github-copilot", "test")), \
+                        self.assertRaisesRegex(clients.ParticipantError, f"GitHub CLI.*--manual {cli}"):
+                    self.check({}, cli)
+
+    def test_catalog_selection_survives_a_private_cache_and_work_directory(self):
+        for cli in ("opencode", "kilo"):
+            for index, (variables, location) in enumerate((
+                    ({}, self.home / f".cache/{cli}/models.json"),
+                    ({cli.upper() + "_MODELS_PATH": "catalogs/private.json"}, self.project / "catalogs/private.json"),
+                    ({cli.upper() + "_MODELS_URL": "https://fixture.invalid"},
+                     self.home / f".cache/{cli}/models-6f209a64d63ddee5c652d571a5414d2e0fd01e6d.json"))):
+                with self.subTest(cli=cli, location=location), patch.dict(os.environ, variables):
+                    work = self.work / f"{cli}-{index}"
+                    work.mkdir()
+                    location.parent.mkdir(parents=True, exist_ok=True)
+                    location.write_text('{"fixture":{}}')
+                    env = clients.family_probe_env(cli, work)
+                    clients.copy_family_catalog(cli, env, work)
+                    copied = Path(env[cli.upper() + "_MODELS_PATH"])
+                    self.assertTrue(copied.is_relative_to(work))
+                    self.assertFalse(copied.samefile(location))
+                    self.assertEqual(copied.read_bytes(), location.read_bytes())
 
 
 if __name__ == "__main__":

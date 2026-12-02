@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,12 @@ _CODEX_SETTINGS = (
     "service_tier", "forced_login_method", "forced_chatgpt_workspace_id", "chatgpt_base_url",
     "openai_base_url", "mcp_servers",
 )
+# These project-level scalar settings have the same meaning at every config path.
+# Relative provider definitions, credential helpers and unknown keys are not portable.
+_CODEX_PROJECT_SELECTION = {
+    "model", "model_provider", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity", "service_tier",
+}
+_CODEX_PROJECT_AGENT_SETTINGS = {"enabled", "max_threads", "max_concurrent_threads_per_session"}
 _CODEX_PROVIDER_FIELDS = {
     "name", "base_url", "wire_api", "env_key", "env_key_instructions", "experimental_bearer_token",
     "query_params", "http_headers", "env_http_headers", "requires_openai_auth", "supports_websockets",
@@ -87,6 +94,38 @@ def _codex_account(source, private):
         (private / name).symlink_to(source / name)
 
 
+def _check_codex_layer(layer, personal):
+    # Trust may enable or suppress this layer. Identical, location-independent
+    # scalar settings preserve routing in both cases. Never import project files.
+    try:
+        with os.fdopen(os.open(layer, os.O_RDONLY | os.O_NONBLOCK), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError("Expected a regular file")
+            data = stream.read(2 * 1024 * 1024 + 1)
+            if len(data) > 2 * 1024 * 1024:
+                raise ValueError("Configuration exceeds the inspection limit")
+            project = tomllib.loads(data.decode("utf-8"))
+    except (OSError, ValueError):
+        raise ParticipantError(f"Codex project configuration at {layer} could not be read and checked. "
+                               "Use --manual codex.") from None
+    for key, value in project.items():
+        if key in _CODEX_PROJECT_SELECTION:
+            if isinstance(value, str) and value == personal.get(key):
+                continue
+            reason = f"{key} differs from the explicit personal selection"
+        elif key == "agents":
+            baseline = personal.get(key, {})
+            if (isinstance(value, dict) and isinstance(baseline, dict)
+                    and value.keys() <= _CODEX_PROJECT_AGENT_SETTINGS
+                    and all(type(v) in (bool, int) and type(v) is type(baseline.get(k)) and v == baseline[k]
+                            for k, v in value.items())):
+                continue
+            reason = "the subagent configuration differs or cannot be verified"
+        else:
+            reason = "the project supplies settings outside the supported model and subagent fields"
+        raise ParticipantError(f"Codex project configuration at {layer}: {reason}. Use --manual codex.")
+
+
 def _codex_project_layers(config, user_config):
     # 0.172 walks from cwd to the nearest configured root marker. Without
     # a marker only cwd is a project layer. Trust (including linked worktree
@@ -100,7 +139,7 @@ def _codex_project_layers(config, user_config):
     for directory in directories:
         layer = directory / ".codex/config.toml"
         if layer != user_config and layer.exists():
-            raise ParticipantError("Codex project configuration can select a different model. Use --manual codex.")
+            _check_codex_layer(layer, config)
         if directory == root:
             break
 
@@ -460,8 +499,11 @@ def _copilot_present(path):
 def _copilot_policy():
     # The native config command only reads one settings file. It cannot attest
     # to account policy or inventory policy hooks without starting a session.
+    if os.environ.get("COPILOT_OFFLINE") != "true":
+        raise ParticipantError("Copilot's online profile cannot verify account-managed hooks before a turn. "
+                               "Automatic participation requires a configured offline BYOK provider. "
+                               "Use --manual copilot with the current profile.")
     if (sys.platform != "linux" or "microsoft" in os.uname().release.lower()
-            or os.environ.get("COPILOT_OFFLINE") != "true"
             or any(os.environ.get(key) for key in (
                 "COPILOT_CLI_POLICY_HELPER", "COPILOT_MANAGED_SETTINGS_CACHE",
                 "COPILOT_TEST_MANAGED_SETTINGS_FILE_PATH", "COPILOT_E2E_TEST_HOOKS",
@@ -646,9 +688,9 @@ ADAPTERS = {
                         "--output-format"), _copilot, _copilot_text,
                        probe_env=_copilot_env),
     "cursor": Adapter("agent", ("--version",), ("--help",), (), None,
-                      manual_reason="Cursor's hosted CLI can load account plugins and startup hooks before "
-                                    "a project hook can deny tools. For manual exchange, verify the "
-                                    "account and workspace have no active plugins, MCP or startup hooks. "
+                      manual_reason="Cursor's Ask mode and sandbox do not isolate account plugins or startup "
+                                    "hooks. Use --manual cursor after verifying the account and workspace "
+                                    "have no active plugins, MCP or startup hooks. "
                                     "In an empty workspace run agent --mode ask --sandbox enabled with "
                                     "failClosed deny hooks on preToolUse and subagentStart."),
 }
