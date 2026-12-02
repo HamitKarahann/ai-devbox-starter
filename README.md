@@ -18,6 +18,12 @@ decisions among the nine agent CLIs. After startup, run
 the current container user's persistent home. To add Copilot to an existing
 Codex and Claude setup, use `--cli copilot`.
 
+Run `devbox-council list` in the project where you want to hold the discussion
+to see which participants can answer automatically with their current
+profile. Copilot can coordinate a Codex–Claude discussion even when its own
+voting mode is manual. Each participant's proposal, cross-review and vote are
+quoted under their name in the final report.
+
 ### AI agents
 
 - OpenAI Codex CLI (`codex`)

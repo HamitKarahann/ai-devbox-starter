@@ -33,6 +33,7 @@ class ParticipantSummaries(unittest.TestCase):
                     if name == 'copilot':
                         result = f'## Proposal\n\n{summary}\n\nMy supporting details follow.'
                 else:
+                    self.assertIn('language requested in the brief', packet)
                     identity = re.search(r'candidate_id \("([^"]+)"\)', packet)[1]
                     result = json.dumps(dict(participant=name, candidate_id=identity,
                                              verdict='object' if name == 'claude' else 'accept',

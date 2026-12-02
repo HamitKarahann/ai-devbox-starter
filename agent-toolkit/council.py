@@ -319,6 +319,9 @@ class Council:
                      'strongest reason and any material reservation. In cross-review, say what changed or '
                      'remains disputed. Use the language requested in the brief, or its language if unspecified. '
                      'Put the rest of your response under "## Details".')
+        elif self.state.get('participant_summaries') and number == 3:
+            task += (' In the reason field, summarize your vote in your own words in one or two sentences '
+                     'in the language requested in the brief. Include every blocking objection in the array.')
         return (f'You are {name}, a council participant distinct from the coordinator. Project decision '
                 f'{self.path.name}, round {number} of 3. Reply in 500 words or fewer. Use only the supplied '
                 'material. Do not invoke tools or agents, read external files, edit files or run commands. '
