@@ -1,8 +1,16 @@
 # syntax=docker/dockerfile:1
+FROM alpine:3.24 AS bootstrap-certs
+
+FROM ubuntu:24.04 AS ubuntu-apt-base
+# Use the official Alpine CA bundle until Ubuntu's ca-certificates is installed.
+COPY --from=bootstrap-certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN sed -i '/^URIs:/s#http://#https://#g' /etc/apt/sources.list.d/ubuntu.sources \
+    && echo 'APT::Update::Error-Mode "any";' > /etc/apt/apt.conf.d/99-devbox-update
+
 # Microsoft's portable CoreCLR uses the LTTng-UST 2.12 ABI. Build its two
 # runtime libraries against Noble, alongside Noble's packaged tracing tools.
-FROM ubuntu:24.04 AS lttng-ust-compat
-RUN apt-get -o APT::Update::Error-Mode=any update \
+FROM ubuntu-apt-base AS lttng-ust-compat
+RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential bzip2 ca-certificates curl libnuma-dev liburcu-dev
 WORKDIR /tmp
@@ -18,7 +26,7 @@ RUN set -eu; \
     cp -L /tmp/install/usr/local/lib/liblttng-ust.so.0 \
           /tmp/install/usr/local/lib/liblttng-ust-tracepoint.so.0 /compat/
 
-FROM ubuntu:24.04
+FROM ubuntu-apt-base
 
 ENV DEBIAN_FRONTEND=noninteractive \
     TZ=Europe/Istanbul \
@@ -39,7 +47,6 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Add the official GitHub CLI and Microsoft Azure CLI repositories, then
 # install the latest packages available for Ubuntu 24.04 on amd64 or arm64.
 RUN set -eux; \
-    echo 'APT::Update::Error-Mode "any";' > /etc/apt/apt.conf.d/99-devbox-update; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl gpg jq lsb-release; \
     mkdir -p /etc/apt/keyrings; \

@@ -123,6 +123,18 @@ make versions    # print installed versions
 make update      # clean, no-cache rebuild of everything
 ```
 
+### Build proxy
+
+The build fetches Ubuntu packages over HTTPS and verifies repository signatures.
+If APT reports `401` or `407` from a proxy, check that Docker's build proxy has
+access to `archive.ubuntu.com` and `security.ubuntu.com` on amd64 or
+`ports.ubuntu.com` on arm64. An authenticated proxy needs credentials configured
+locally for Docker. If your proxy inspects HTTPS, use a build environment that
+trusts your organization's CA. See
+[Docker CLI proxy configuration](https://docs.docker.com/engine/cli/proxy/),
+[Docker Desktop proxy settings](https://docs.docker.com/desktop/settings-and-maintenance/settings/#proxies),
+and [Docker's CA certificate guide](https://docs.docker.com/engine/network/ca-certs/).
+
 ## Update policy
 
 Latest stable releases are intentionally used rather than pins:
