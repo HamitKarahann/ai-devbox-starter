@@ -16,6 +16,11 @@ from storage import Conflict, content, digest
 ROLES = ("researcher", "architect", "coder", "reviewer", "refactorer")
 SKILLS = ("devbox-context-budget", "agent-council")
 CONFIG_ENV = {"codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "copilot": "COPILOT_HOME"}
+ROLE_SUFFIX = {"codex": ".toml", "claude": ".md", "copilot": ".agent.md"}
+
+
+def role_profile(cli, name):
+    return f"agents/{name}{ROLE_SUFFIX[cli]}"
 
 
 def load_models(source, cli, catalog):
@@ -55,16 +60,15 @@ def generate(cli, source, models):
         fields = dict(name=name, description=description, **models[role])
         if cli == "codex":
             fields.update(model_reasoning_effort=fields.pop("reasoning"), developer_instructions=body)
-            result[f"config/agents/{name}.toml"] = tomlkit.dumps(fields).encode()
+            profile = tomlkit.dumps(fields)
         else:
-            suffix = ".md"
             if cli == "copilot":
                 fields["include-custom-instructions"] = True
                 if "model" in fields:
                     fields["modelPolicy"] = "required"
-                suffix = ".agent.md"
             header = yaml.safe_dump(fields, sort_keys=False)
-            result[f"config/agents/{name}{suffix}"] = f"---\n{header}---\n\n{body}".encode()
+            profile = f"---\n{header}---\n\n{body}"
+        result["config/" + role_profile(cli, name)] = profile.encode()
     return result
 
 

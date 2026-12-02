@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Install or uninstall user-global devbox agents in an Ubuntu container."""
+"""List, install or uninstall user-global devbox agents in an Ubuntu container."""
 import argparse
 import fcntl
 import json
@@ -10,7 +10,7 @@ import shutil
 import sys
 
 sys.dont_write_bytecode = True
-from adapters import CONFIG_ENV, SKILLS, check_names, generate, load_models, native_settings
+from adapters import CONFIG_ENV, ROLES, SKILLS, check_names, generate, load_models, native_settings, role_profile
 from settings import RTK_EXECUTABLE, configure
 from storage import Conflict, Plan, content, digest, encode, recover
 
@@ -52,6 +52,25 @@ def safe_child(root, relative):
     return path
 
 
+def config_directory(args, cli, home, recorded=None):
+    option = getattr(args, cli + "_dir")
+    env_dir = os.environ.get(CONFIG_ENV[cli]) if args.home is None else None
+    return Path(option or env_dir or recorded or home / ("." + cli)).expanduser().resolve()
+
+
+def show_roles(args, clients, home):
+    configs = {cli: config_directory(args, cli, home) for cli in clients}
+    print("Global toolkit profile files")
+    rows = [("Role", *clients)]
+    for role in ROLES:
+        name = "devbox-" + role
+        statuses = ["present" if (directory / role_profile(cli, name)).is_file() else "missing"
+                    for cli, directory in configs.items()]
+        rows.append((name, *statuses))
+    for label, *cells in rows:
+        print(f"{label:<19} " + "  ".join(f"{cell:<7}" for cell in cells).rstrip())
+
+
 def plan_adapter(args, cli, home, plan):
     state_file = plan.state / (cli + ".json")
     raw_manifest = content(state_file)
@@ -59,10 +78,7 @@ def plan_adapter(args, cli, home, plan):
     if raw_manifest is None and remove:
         return
     prev = json.loads(raw_manifest) if raw_manifest is not None else {}
-    env_key = CONFIG_ENV[cli]
-    config_arg = getattr(args, cli + "_dir")
-    env_dir = os.environ.get(env_key) if args.home is None else None
-    config = Path(config_arg or env_dir or prev.get("config") or home / ("." + cli)).expanduser().resolve()
+    config = config_directory(args, cli, home, prev.get("config"))
     skills = home / ".agents/skills" if cli == "codex" else config / "skills"
     if prev and prev.get("version") != 1:
         raise Conflict(f"Unsupported manifest version in {state_file}. Use the matching toolkit version to uninstall it.")
@@ -135,16 +151,22 @@ def plan_adapter(args, cli, home, plan):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "uninstall"])
-    parser.add_argument("--cli", choices=[*CONFIG_ENV, "both", "all"], default="both",
-                        help="one client, both (Codex and Claude, the default), or all three")
+    parser.add_argument("action", choices=["roles", "install", "uninstall"])
+    parser.add_argument("--cli", choices=[*CONFIG_ENV, "both", "all"],
+                        help="one client, both (Codex and Claude), or all three. Defaults to all for roles and both for install/uninstall")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--home", type=Path, help="existing target user's home; ignores caller's CLI directory overrides")
     for cli in CONFIG_ENV:
         parser.add_argument(f"--{cli}-dir", type=Path)
     parser.add_argument("--models-dir", type=Path, help="directory containing <cli>/models.toml")
     args = parser.parse_args()
-    home = (args.home or Path.home()).expanduser().resolve(strict=True)
+    listing = args.action == "roles"
+    selection = args.cli or ("all" if listing else "both")
+    clients = {"both": ("codex", "claude"), "all": tuple(CONFIG_ENV)}.get(selection, (selection,))
+    home = (args.home or Path.home()).expanduser().resolve(strict=not listing)
+    if listing:
+        show_roles(args, clients, home)
+        return
     if not home.is_dir() or home.stat().st_uid != os.geteuid():
         raise Conflict(f"Run as the owner of the target home {home}.")
     # Lock an existing directory so preview requires no file creation.
@@ -156,7 +178,6 @@ def main():
             if args.dry_run:
                 raise Conflict("Pending installation. Rerun without --dry-run to resume its recorded changes.")
             recover(state, home=home)
-        clients = {"both": ("codex", "claude"), "all": tuple(CONFIG_ENV)}.get(args.cli, (args.cli,))
         if args.action == "install" and not args.dry_run and args.cli != "copilot" and not shutil.which(RTK_EXECUTABLE):
             raise Conflict(f"Cannot execute {RTK_EXECUTABLE}. Use the devbox image or run scripts/install-rtk.sh inside Ubuntu first.")
         plan = Plan(state, home=home)
