@@ -98,10 +98,12 @@ class KimiCouncilTests(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                (self.kimi / "config.toml").write_text(
+                config_path = self.kimi / "config.toml"
+                config = (
                     'default_model="chosen"\n[models.chosen]\nprovider="local"\nmodel="fixture-model"\n'
                     'max_context_size=65536\ncapabilities=["tool_use"]\n[providers.local]\ntype="openai"\n'
                     f'base_url="http://127.0.0.1:{server.server_port}/v1"\napi_key_env="FIXTURE_PROVIDER_KEY"\n')
+                config_path.write_text(config)
                 (self.kimi / "AGENTS.md").write_text("PRIVATE_NATIVE_INSTRUCTION")
                 os.environ['FIXTURE_PROVIDER_KEY'] = 'synthetic-only'
                 state = probe("kimi")
@@ -123,13 +125,24 @@ class KimiCouncilTests(unittest.TestCase):
                 self.assertIn(packet, [m['content'] for m in body['messages'] if m['role'] == 'user'])
                 self.assertFalse((self.kimi / 'sessions').exists())
 
+                for index, ref in enumerate(('provider_id="local"', 'provider_id="local"\nprovider="older"')):
+                    with self.subTest(reference=ref):
+                        canonical = config.replace('provider="local"', ref).replace(
+                            'model="fixture-model"', 'name="canonical-model"')
+                        config_path.write_text(canonical + '\n[providers.older]\ntype="openai"\n'
+                                               f'base_url="http://127.0.0.1:{server.server_port}/v1"\napi_key="old-key"\n')
+                        reply = run_participant("kimi", "Check canonical fields", self.turn / f"canonical-{index}")
+                        self.assertEqual(reply, final_text)
+                        self.assertEqual((records[-1][0]["model"], records[-1][1]),
+                                         ("canonical-model", "Bearer synthetic-only"))
+
                 # The native KIMI_MODEL_* overlay takes priority over the configured
                 # alias. The setup probe opens a real session but sends no prompt.
                 os.environ.update(KIMI_MODEL_NAME="environment-model", KIMI_MODEL_API_KEY="fixture-env-key",
                                   KIMI_MODEL_PROVIDER_TYPE="openai", KIMI_MODEL_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1")
                 state = probe("kimi")
                 self.assertTrue(state["automatic"], state)
-                self.assertEqual(len(records), 1)
+                self.assertEqual(len(records), 3)
             finally:
                 server.shutdown()
                 thread.join()

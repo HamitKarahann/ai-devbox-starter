@@ -1350,13 +1350,19 @@ def kimi(packet, work):
             raise ParticipantError("Select a Kimi default model with a configured API-key provider, or set "
                                    "KIMI_MODEL_NAME and KIMI_MODEL_API_KEY for the desired provider. Use --manual kimi otherwise.")
         model = profile["models"][alias]
-        provider_id = model.get("provider") if isinstance(model, dict) else None
+        if not isinstance(model, dict):
+            raise ParticipantError("Kimi's selected model is not a table. Use --manual kimi.")
+        # Match the native resolver's precedence for the canonical and older
+        # model fields. Never fall through to a different provider when the
+        # explicit ID is empty, invalid or missing from the provider table.
+        provider_id = model.get("provider_id", model.get("provider"))
+        if not isinstance(provider_id, str) or not provider_id.strip():
+            raise ParticipantError("Kimi's selected model needs an explicit provider ID. Use --manual kimi.")
         provider = profile.get("providers", {}).get(provider_id, {})
         key_names = {"kimi": "KIMI_API_KEY", "openai": "OPENAI_API_KEY", "openai_responses": "OPENAI_API_KEY",
                      "anthropic": "ANTHROPIC_API_KEY"}
         if (not isinstance(provider, dict) or provider.get("type") not in key_names
                 or provider.get("oauth") or model.get("oauth") or model.get("aws")
-                or model.get("provider_id", provider_id) != provider_id
                 or model.get("protocol") in {"vertexai", "bedrock"}):
             raise ParticipantError("This Kimi login needs a provider store outside the isolated session. "
                                    "Use --manual kimi or a native API-key model profile.")
